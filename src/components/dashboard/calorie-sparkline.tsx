@@ -1,0 +1,71 @@
+"use client";
+
+import {
+  Area,
+  AreaChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+} from "recharts";
+import type { DailyTotals } from "@/lib/nutrition";
+import { formatNumber } from "@/lib/utils";
+import { ClientOnly } from "@/components/client-only";
+
+export function CalorieSparkline({
+  data,
+  goal,
+}: {
+  data: DailyTotals[];
+  goal: number;
+}) {
+  return (
+    <div className="h-32 w-full">
+      <ClientOnly>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
+          <defs>
+            <linearGradient id="calFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--calories)" stopOpacity={0.4} />
+              <stop offset="100%" stopColor="var(--calories)" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <XAxis
+            dataKey="label"
+            tickLine={false}
+            axisLine={false}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+          />
+          {goal > 0 && (
+            <ReferenceLine
+              y={goal}
+              stroke="var(--muted-foreground)"
+              strokeDasharray="4 4"
+              strokeOpacity={0.6}
+            />
+          )}
+          <Tooltip
+            cursor={{ stroke: "var(--border)" }}
+            contentStyle={{
+              borderRadius: 10,
+              border: "1px solid var(--border)",
+              background: "var(--popover)",
+              color: "var(--popover-foreground)",
+              fontSize: 12,
+            }}
+            formatter={(value) => [`${formatNumber(Number(value))} kcal`, "Calories"]}
+          />
+          <Area
+            type="monotone"
+            dataKey="calories"
+            stroke="var(--calories)"
+            strokeWidth={2}
+            fill="url(#calFill)"
+            dot={{ r: 2, fill: "var(--calories)" }}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+      </ClientOnly>
+    </div>
+  );
+}

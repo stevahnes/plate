@@ -1,0 +1,167 @@
+# Plate — AI Meal Tracker
+
+Frictionless meal logging. Snap a photo of your food (or a menu), add an optional note,
+and an AI model estimates the nutritional profile — Calories, Protein, Carbs, Fats, and
+Cholesterol. Everything is stored in a Google Sheet that acts as a lightweight database.
+
+Built with **Next.js (App Router)**, **Tailwind CSS** + shadcn-style UI, the **Vercel AI SDK**
+(`ai` + `@ai-sdk/openai`, using `gpt-4.1-mini`), **Google Sheets** via `googleapis`, **Recharts**,
+and **Lucide** icons.
+
+---
+
+## Features
+
+| Route     | Description                                                                                                                         |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `/`       | Dashboard — calorie ring, macro progress bars, 7-day calorie sparkline vs. goal, and an AI meal suggestion widget.                  |
+| `/add`    | The AI logger — upload a photo + notes + location, get an AI estimate, edit, and confirm before saving.                             |
+| `/log`    | Daily timeline grouped by meal type with a date picker and per-meal macro pills.                                                    |
+| `/goals`  | Set daily nutrition targets (appends a new row to the `Goals` sheet).                                                               |
+| `/trends` | Recharts analytics — calorie line chart, stacked macro distribution, cholesterol area, and average metric cards (7 / 14 / 30 days). |
+
+The app **degrades gracefully**: without credentials it still renders with default goals and
+clear setup banners, so you can explore the UI before wiring up services.
+
+## Passcode lock
+
+Set `APP_PASSCODE` (e.g. in Vercel's Environment Variables) to gate the entire app behind a
+simple passcode screen at `/unlock`. A `proxy` (middleware) redirects any unauthenticated
+request to the unlock page; on a correct passcode an httpOnly cookie is set (the raw passcode
+is never stored — only a SHA-256 token). A **Lock** button in the nav clears the session.
+Leave `APP_PASSCODE` unset to disable the lock entirely.
+
+> Note: every meal log captures a **date & time** (prefilled with "now" when you open the
+> logger, editable for late logging) in the confirmation step before saving.
+
+---
+
+## Getting started
+
+### 1. Install dependencies
+
+```bash
+npm install
+```
+
+### 2. Configure environment variables
+
+Copy the example file and fill in your keys:
+
+```bash
+cp .env.example .env.local
+```
+
+```bash
+# App lock (optional) — leave unset to disable the passcode gate
+APP_PASSCODE=1234
+
+# OpenAI (Vercel AI SDK)
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4.1-mini          # override if needed
+
+# Google Sheets
+GOOGLE_SHEET_ID=...                # the id in the spreadsheet URL
+GOOGLE_SERVICE_ACCOUNT_EMAIL=...   # service-account@project.iam.gserviceaccount.com
+GOOGLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+```
+
+### 3. Run the dev server
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+---
+
+## Google Sheets setup
+
+1. Create a Google Cloud project and **enable the Google Sheets API**.
+2. Create a **Service Account** and generate a **JSON key**.
+3. From the JSON key, copy `client_email` → `GOOGLE_SERVICE_ACCOUNT_EMAIL` and
+   `private_key` → `GOOGLE_PRIVATE_KEY` (keep the `\n` escapes and wrap it in quotes).
+4. Create a Google Spreadsheet and copy its id from the URL into `GOOGLE_SHEET_ID`.
+5. **Share the spreadsheet with the service-account email** and give it **Editor** access.
+
+The app creates the two required tabs and their headers automatically on first write
+(`ensureSheets()`), so you don't have to set them up by hand.
+
+### Schema
+
+**`Logs`** — one row per meal:
+
+```
+id | timestamp | date | meal_type | description | calories | protein_g | carbs_g | fats_g | cholesterol_mg | location
+```
+
+**`Goals`** — most recent row (by timestamp) is treated as active:
+
+```
+timestamp | target_calories | target_protein_g | target_carbs_g | target_fats_g | target_cholesterol_mg
+```
+
+---
+
+## Seeding dummy data (dev only)
+
+Once Sheets is configured, populate ~14 days of realistic sample meals to test reads,
+the dashboard, and trends:
+
+```bash
+curl -X POST http://localhost:3000/api/seed
+```
+
+This endpoint is disabled when `NODE_ENV=production`.
+
+---
+
+## How the AI works
+
+- **`analyzeMealImage`** (`src/app/actions/meals.ts`) — a Server Action that sends the
+  (downscaled) image + notes to `gpt-4.1-mini` via `generateObject`, enforcing a `zod`
+  schema so the result maps cleanly onto the `Logs` columns. Images are resized on the
+  client (`src/lib/image.ts`) before upload to keep the payload small.
+- **`/api/suggest`** — a Route Handler that uses `generateText` to suggest a quick meal
+  based on your remaining calories/protein, the time of day, and an optional location.
+
+The model id is centralized in `src/lib/ai.ts` and configurable via `OPENAI_MODEL`.
+
+---
+
+## Project structure
+
+```
+src/
+  app/
+    page.tsx              # Dashboard
+    add/page.tsx          # AI logger
+    log/page.tsx          # Daily timeline
+    goals/page.tsx        # Goal settings
+    trends/page.tsx       # Recharts analytics
+    actions/              # Server Actions (meals, goals)
+    api/suggest/route.ts  # AI suggestion route handler
+    api/seed/route.ts     # Dev-only sample data seeder
+    error.tsx, loading.tsx
+  components/
+    ui/                   # shadcn-style primitives (button, card, input, ...)
+    dashboard/, add/, log/, goals/, trends/
+  lib/
+    sheets.ts             # Google Sheets read/write service
+    ai.ts                 # OpenAI provider + model config
+    data.ts               # Safe data loader (catches Sheets errors)
+    nutrition.ts          # Aggregation helpers
+    types.ts, macros.ts, image.ts, utils.ts
+```
+
+---
+
+## Scripts
+
+```bash
+npm run dev      # start the dev server
+npm run build    # production build (type-checks the project)
+npm run start    # serve the production build
+npm run lint     # ESLint
+```
