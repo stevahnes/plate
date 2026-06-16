@@ -2,13 +2,29 @@ import "server-only";
 import { google, sheets_v4 } from "googleapis";
 import {
   DEFAULT_GOALS,
+  type GoalRange,
   type Goals,
+  type MacroKey,
   type MealLog,
   type MealType,
 } from "./types";
+import { MACROS, type GoalKind } from "./macros";
 
 const LOGS_SHEET = "Logs";
 const GOALS_SHEET = "Goals";
+
+/** Macro columns, in the canonical order they appear in the Goals sheet. */
+const GOAL_MACROS: MacroKey[] = [
+  "calories",
+  "protein_g",
+  "carbs_g",
+  "fats_g",
+  "cholesterol_mg",
+];
+
+const MACRO_KIND: Record<MacroKey, GoalKind> = Object.fromEntries(
+  MACROS.map((m) => [m.key, m.kind]),
+) as Record<MacroKey, GoalKind>;
 
 const LOGS_HEADER = [
   "id",
@@ -26,11 +42,7 @@ const LOGS_HEADER = [
 
 const GOALS_HEADER = [
   "timestamp",
-  "target_calories",
-  "target_protein_g",
-  "target_carbs_g",
-  "target_fats_g",
-  "target_cholesterol_mg",
+  ...GOAL_MACROS.flatMap((k) => [`${k}_min`, `${k}_max`]),
 ];
 
 /** True when the service account + spreadsheet env vars are present. */
@@ -104,7 +116,7 @@ export async function ensureSheets(): Promise<void> {
   }
 
   await ensureHeader(sheets, LOGS_SHEET, LOGS_HEADER);
-  await ensureHeader(sheets, GOALS_SHEET, GOALS_HEADER);
+  await ensureGoalsSchema(sheets);
 }
 
 async function ensureHeader(
@@ -227,49 +239,130 @@ export async function deleteLog(id: string): Promise<boolean> {
   return true;
 }
 
+/** Maps a header row to a name → column-index lookup. */
+function headerIndex(header: unknown[]): Record<string, number> {
+  const idx: Record<string, number> = {};
+  header.forEach((name, i) => {
+    const key = String(name ?? "").trim();
+    if (key) idx[key] = i;
+  });
+  return idx;
+}
+
+/**
+ * Parses a Goals row using the header to locate columns. Understands both the
+ * current `<macro>_min` / `<macro>_max` schema and the legacy single
+ * `target_<macro>` schema (which is mapped to a floor or ceiling per macro).
+ */
+function parseGoalsRow(row: unknown[], idx: Record<string, number>): Goals {
+  const range = (key: MacroKey): GoalRange => {
+    const minCol = idx[`${key}_min`];
+    const maxCol = idx[`${key}_max`];
+    if (minCol != null || maxCol != null) {
+      return {
+        min: minCol != null ? num(row[minCol]) : 0,
+        max: maxCol != null ? num(row[maxCol]) : 0,
+      };
+    }
+    // Legacy: a single target becomes a floor or ceiling based on macro kind.
+    const legacyCol = idx[`target_${key}`];
+    const legacy = legacyCol != null ? num(row[legacyCol]) : 0;
+    if (legacy <= 0) return { min: 0, max: 0 };
+    return MACRO_KIND[key] === "floor" ? { min: legacy, max: 0 } : { min: 0, max: legacy };
+  };
+
+  return {
+    timestamp: String(row[idx["timestamp"] ?? 0] ?? ""),
+    calories: range("calories"),
+    protein_g: range("protein_g"),
+    carbs_g: range("carbs_g"),
+    fats_g: range("fats_g"),
+    cholesterol_mg: range("cholesterol_mg"),
+  };
+}
+
+/** Serializes a Goals object into a row matching GOALS_HEADER. */
+function serializeGoalsRow(goals: Goals): (string | number)[] {
+  return [
+    goals.timestamp,
+    ...GOAL_MACROS.flatMap((k) => [goals[k].min, goals[k].max]),
+  ];
+}
+
+/**
+ * Ensures the Goals tab uses the current floor/ceiling schema. Writes the
+ * header on an empty tab, and performs a one-time in-place migration of legacy
+ * `target_*` rows (rewriting them into the new layout so columns stay aligned).
+ */
+async function ensureGoalsSchema(sheets: sheets_v4.Sheets): Promise<void> {
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId(),
+    range: `${GOALS_SHEET}!A1:Z`,
+  });
+  const values = res.data.values ?? [];
+  const header = values[0] ?? [];
+
+  // Empty tab → just lay down the canonical header.
+  if (header.length === 0) {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: sheetId(),
+      range: `${GOALS_SHEET}!A1`,
+      valueInputOption: "RAW",
+      requestBody: { values: [GOALS_HEADER] },
+    });
+    return;
+  }
+
+  // Already on the new schema → nothing to do.
+  if (header.includes("calories_min")) return;
+
+  // Legacy schema → migrate every data row into the new layout.
+  const idx = headerIndex(header);
+  const tsCol = idx["timestamp"] ?? 0;
+  const dataRows = values.slice(1).filter((r) => r[tsCol]);
+  const migrated = dataRows.map((r) => serializeGoalsRow(parseGoalsRow(r, idx)));
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: sheetId(),
+    range: `${GOALS_SHEET}!A1`,
+    valueInputOption: "RAW",
+    requestBody: { values: [GOALS_HEADER, ...migrated] },
+  });
+}
+
 /** Reads the most recent (active) goals. Falls back to sane defaults. */
 export async function getActiveGoals(): Promise<Goals> {
   if (!isSheetsConfigured()) return DEFAULT_GOALS;
   const sheets = getClient();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId(),
-    range: `${GOALS_SHEET}!A2:F`,
+    range: `${GOALS_SHEET}!A1:Z`,
   });
-  const rows = (res.data.values ?? []).filter((r) => r[0]);
+  const values = res.data.values ?? [];
+  const header = values[0] ?? [];
+  if (header.length === 0) return DEFAULT_GOALS;
+
+  const idx = headerIndex(header);
+  const tsCol = idx["timestamp"] ?? 0;
+  const rows = values.slice(1).filter((r) => r[tsCol]);
   if (rows.length === 0) return DEFAULT_GOALS;
 
-  const parsed: Goals[] = rows.map((r) => ({
-    timestamp: String(r[0] ?? ""),
-    target_calories: num(r[1]),
-    target_protein_g: num(r[2]),
-    target_carbs_g: num(r[3]),
-    target_fats_g: num(r[4]),
-    target_cholesterol_mg: num(r[5]),
-  }));
-
+  const parsed = rows.map((r) => parseGoalsRow(r, idx));
   parsed.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
   return parsed[0];
 }
 
-/** Appends a new goals row (newest wins). */
+/** Appends a new goals row (newest wins), upgrading the schema if needed. */
 export async function appendGoals(goals: Goals): Promise<void> {
   const sheets = getClient();
+  await ensureGoalsSchema(sheets);
   await sheets.spreadsheets.values.append({
     spreadsheetId: sheetId(),
-    range: `${GOALS_SHEET}!A:F`,
+    range: `${GOALS_SHEET}!A:Z`,
     valueInputOption: "RAW",
     insertDataOption: "INSERT_ROWS",
     requestBody: {
-      values: [
-        [
-          goals.timestamp,
-          goals.target_calories,
-          goals.target_protein_g,
-          goals.target_carbs_g,
-          goals.target_fats_g,
-          goals.target_cholesterol_mg,
-        ],
-      ],
+      values: [serializeGoalsRow(goals)],
     },
   });
 }
