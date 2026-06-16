@@ -16,6 +16,20 @@ export const mealSchema = z.object({
 
 export type MealAnalysis = z.infer<typeof mealSchema>;
 
+/**
+ * Schema for a refinement turn: a re-evaluated estimate plus a short reply
+ * addressing the user's challenge/question.
+ */
+export const mealRefinementSchema = mealSchema.extend({
+  reply: z
+    .string()
+    .describe(
+      "A concise (1-3 sentence) reply to the user: explain your reasoning, what you changed, or answer their question."
+    ),
+});
+
+export type MealRefinement = z.infer<typeof mealRefinementSchema>;
+
 /** A persisted meal entry (mirrors the `Logs` sheet columns). */
 export interface MealLog {
   id: string;
