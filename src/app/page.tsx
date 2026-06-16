@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { Flame, Plus, Sparkles, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { loadData } from "@/lib/data";
 import { lastNDaysTotals, sumTotals } from "@/lib/nutrition";
 import { MACROS } from "@/lib/macros";
 import { toDateKey } from "@/lib/utils";
+import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +24,10 @@ function greeting(): string {
 }
 
 export default async function DashboardPage() {
+  const store = await cookies();
+  const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
+  const isEditor = role === null || role === "edit";
+
   const { logs, goals, configured, error } = await loadData();
   const today = toDateKey();
   const todayLogs = logs.filter((l) => l.date === today);
@@ -41,12 +47,14 @@ export default async function DashboardPage() {
           <p className="text-sm text-muted-foreground">{greeting()}</p>
           <h1 className="text-2xl font-semibold tracking-tight">Today&apos;s plate</h1>
         </div>
-        <Button asChild className="hidden sm:inline-flex">
-          <Link href="/add">
-            <Plus className="size-4" />
-            Quick Log
-          </Link>
-        </Button>
+        {isEditor && (
+          <Button asChild className="hidden sm:inline-flex">
+            <Link href="/add">
+              <Plus className="size-4" />
+              Quick Log
+            </Link>
+          </Button>
+        )}
       </header>
 
       {/* Calories hero + secondary macros */}
@@ -139,12 +147,14 @@ export default async function DashboardPage() {
               <p className="text-sm text-muted-foreground">
                 Nothing logged yet today. Snap your first meal to get started.
               </p>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/add">
-                  <Plus className="size-4" />
-                  Log a meal
-                </Link>
-              </Button>
+              {isEditor && (
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/add">
+                    <Plus className="size-4" />
+                    Log a meal
+                  </Link>
+                </Button>
+              )}
             </div>
           ) : (
             <ul className="divide-y">
