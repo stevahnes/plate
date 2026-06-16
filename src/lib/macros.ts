@@ -1,13 +1,17 @@
 import type { MacroKey } from "./types";
 
+/**
+ * How a macro's goal is naturally oriented. Drives sensible defaults, copy,
+ * and how a legacy single `target` value is migrated into a floor/ceiling range:
+ *  - "floor"   → you want to hit at least this much (e.g. protein)
+ *  - "ceiling" → you want to stay under this much (e.g. cholesterol)
+ *  - "band"    → an acceptable range with both ends (e.g. calories)
+ */
+export type GoalKind = "floor" | "ceiling" | "band";
+
 export interface MacroMeta {
   key: MacroKey;
-  goalKey:
-    | "target_calories"
-    | "target_protein_g"
-    | "target_carbs_g"
-    | "target_fats_g"
-    | "target_cholesterol_mg";
+  kind: GoalKind;
   label: string;
   short: string;
   unit: string;
@@ -18,7 +22,7 @@ export interface MacroMeta {
 export const MACROS: MacroMeta[] = [
   {
     key: "calories",
-    goalKey: "target_calories",
+    kind: "band",
     label: "Calories",
     short: "Cal",
     unit: "kcal",
@@ -26,7 +30,7 @@ export const MACROS: MacroMeta[] = [
   },
   {
     key: "protein_g",
-    goalKey: "target_protein_g",
+    kind: "floor",
     label: "Protein",
     short: "Protein",
     unit: "g",
@@ -34,7 +38,7 @@ export const MACROS: MacroMeta[] = [
   },
   {
     key: "carbs_g",
-    goalKey: "target_carbs_g",
+    kind: "ceiling",
     label: "Carbs",
     short: "Carbs",
     unit: "g",
@@ -42,7 +46,7 @@ export const MACROS: MacroMeta[] = [
   },
   {
     key: "fats_g",
-    goalKey: "target_fats_g",
+    kind: "ceiling",
     label: "Fats",
     short: "Fats",
     unit: "g",
@@ -50,7 +54,7 @@ export const MACROS: MacroMeta[] = [
   },
   {
     key: "cholesterol_mg",
-    goalKey: "target_cholesterol_mg",
+    kind: "ceiling",
     label: "Cholesterol",
     short: "Chol",
     unit: "mg",
