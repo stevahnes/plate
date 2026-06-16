@@ -43,8 +43,23 @@ export function SidebarNav() {
   );
 }
 
-export function MobileNav() {
+export function MobileNav({ isEditor }: { isEditor: boolean }) {
   const pathname = usePathname();
+
+  // Read-only viewers get a plain 4-tab bar; editors get the central
+  // "+" FAB as the single, thumb-reachable way to log a meal.
+  if (!isEditor) {
+    return (
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 backdrop-blur lg:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-4 items-center px-2 pb-[env(safe-area-inset-bottom)]">
+          {NAV_ITEMS.map(({ href, label, icon: Icon }) => (
+            <MobileItem key={href} href={href} label={label} Icon={Icon} active={isActive(pathname, href)} />
+          ))}
+        </div>
+      </nav>
+    );
+  }
+
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 backdrop-blur lg:hidden">
       <div className="mx-auto grid max-w-md grid-cols-5 items-center px-2 pb-[env(safe-area-inset-bottom)]">
@@ -54,7 +69,7 @@ export function MobileNav() {
 
         <Link
           href="/add"
-          aria-label="Quick log a meal"
+          aria-label="Log a meal"
           className="mx-auto -mt-5 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform active:scale-95"
         >
           <Plus className="size-7" />
