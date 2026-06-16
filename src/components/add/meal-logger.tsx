@@ -26,6 +26,7 @@ import {
   saveLog,
   type RefineTurn,
 } from "@/app/actions/meals";
+import { Markdown } from "@/components/markdown";
 import { MACROS } from "@/lib/macros";
 import { MEAL_TYPES, type MealAnalysis, type MealType } from "@/lib/types";
 import { fileToResizedDataUrl } from "@/lib/image";
@@ -302,13 +303,13 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
                 >
                   <div
                     className={cn(
-                      "max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm",
+                      "max-w-[85%] rounded-lg px-3 py-2 text-sm",
                       turn.role === "user"
-                        ? "bg-primary text-primary-foreground"
+                        ? "whitespace-pre-wrap bg-primary text-primary-foreground"
                         : "border bg-card",
                     )}
                   >
-                    {turn.text}
+                    {turn.role === "user" ? turn.text : <Markdown>{turn.text}</Markdown>}
                   </div>
                 </div>
               ))}

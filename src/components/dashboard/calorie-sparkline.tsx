@@ -3,6 +3,7 @@
 import {
   Area,
   AreaChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -10,15 +11,18 @@ import {
 } from "recharts";
 import type { DailyTotals } from "@/lib/nutrition";
 import { formatNumber } from "@/lib/utils";
+import type { GoalRange } from "@/lib/types";
 import { ClientOnly } from "@/components/client-only";
 
 export function CalorieSparkline({
   data,
-  goal,
+  range,
 }: {
   data: DailyTotals[];
-  goal: number;
+  range: GoalRange;
 }) {
+  const hasMin = range.min > 0;
+  const hasMax = range.max > 0;
   return (
     <div className="h-32 w-full">
       <ClientOnly>
@@ -36,13 +40,20 @@ export function CalorieSparkline({
             axisLine={false}
             tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
           />
-          {goal > 0 && (
-            <ReferenceLine
-              y={goal}
-              stroke="var(--muted-foreground)"
-              strokeDasharray="4 4"
-              strokeOpacity={0.6}
+          {hasMin && hasMax && (
+            <ReferenceArea
+              y1={range.min}
+              y2={range.max}
+              fill="var(--muted-foreground)"
+              fillOpacity={0.1}
+              stroke="none"
             />
+          )}
+          {hasMin && (
+            <ReferenceLine y={range.min} stroke="var(--muted-foreground)" strokeDasharray="4 4" strokeOpacity={0.5} />
+          )}
+          {hasMax && (
+            <ReferenceLine y={range.max} stroke="var(--muted-foreground)" strokeDasharray="4 4" strokeOpacity={0.6} />
           )}
           <Tooltip
             cursor={{ stroke: "var(--border)" }}

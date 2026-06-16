@@ -1,15 +1,27 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { ArrowDownToLine, ArrowUpToLine, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { saveGoals } from "@/app/actions/goals";
-import { MACROS } from "@/lib/macros";
-import type { Goals } from "@/lib/types";
+import { saveGoals, type GoalsInput } from "@/app/actions/goals";
+import { MACROS, type GoalKind } from "@/lib/macros";
+import { formatGoalRange } from "@/lib/goals";
+import type { Goals, MacroKey } from "@/lib/types";
 
-type FormState = Record<(typeof MACROS)[number]["goalKey"], string>;
+type RangeFields = { min: string; max: string };
+type FormState = Record<MacroKey, RangeFields>;
+
+const KIND_HINT: Record<GoalKind, string> = {
+  floor: "Aim to reach at least the floor.",
+  ceiling: "Try to stay under the ceiling.",
+  band: "Keep within the range.",
+};
+
+function toField(n: number): string {
+  return n > 0 ? String(n) : "";
+}
 
 export function GoalsForm({
   initial,
@@ -20,33 +32,54 @@ export function GoalsForm({
   disabled: boolean;
   readOnly?: boolean;
 }) {
-  const [values, setValues] = useState<FormState>(() => ({
-    target_calories: String(initial.target_calories),
-    target_protein_g: String(initial.target_protein_g),
-    target_carbs_g: String(initial.target_carbs_g),
-    target_fats_g: String(initial.target_fats_g),
-    target_cholesterol_mg: String(initial.target_cholesterol_mg),
-  }));
+  const [values, setValues] = useState<FormState>(() =>
+    Object.fromEntries(
+      MACROS.map((m) => [
+        m.key,
+        { min: toField(initial[m.key].min), max: toField(initial[m.key].max) },
+      ]),
+    ) as FormState,
+  );
   const [pending, startTransition] = useTransition();
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function update(key: keyof FormState, v: string) {
-    setValues((prev) => ({ ...prev, [key]: v }));
+  function update(key: MacroKey, side: keyof RangeFields, v: string) {
+    setValues((prev) => ({ ...prev, [key]: { ...prev[key], [side]: v } }));
     setSaved(false);
   }
+
+  // Per-macro client-side validation: floor must not exceed ceiling.
+  const fieldErrors = useMemo(() => {
+    const errs: Partial<Record<MacroKey, string>> = {};
+    for (const m of MACROS) {
+      const min = Number(values[m.key].min) || 0;
+      const max = Number(values[m.key].max) || 0;
+      if (min > 0 && max > 0 && min > max) {
+        errs[m.key] = "Floor is above the ceiling.";
+      }
+    }
+    return errs;
+  }, [values]);
+
+  const hasErrors = Object.keys(fieldErrors).length > 0;
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (hasErrors) {
+      setError("Fix the highlighted ranges before saving.");
+      return;
+    }
+    const payload = Object.fromEntries(
+      MACROS.map((m) => [
+        m.key,
+        { min: Number(values[m.key].min) || 0, max: Number(values[m.key].max) || 0 },
+      ]),
+    ) as GoalsInput;
+
     startTransition(async () => {
-      const res = await saveGoals({
-        target_calories: Number(values.target_calories) || 0,
-        target_protein_g: Number(values.target_protein_g) || 0,
-        target_carbs_g: Number(values.target_carbs_g) || 0,
-        target_fats_g: Number(values.target_fats_g) || 0,
-        target_cholesterol_mg: Number(values.target_cholesterol_mg) || 0,
-      });
+      const res = await saveGoals(payload);
       if (res.ok) {
         setSaved(true);
       } else {
@@ -57,26 +90,60 @@ export function GoalsForm({
 
   return (
     <form onSubmit={onSubmit} className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        {MACROS.map((m) => (
-          <div key={m.key} className="space-y-1.5">
-            <Label htmlFor={m.goalKey} className="flex items-center gap-2">
-              <span className="size-2.5 rounded-full" style={{ backgroundColor: m.color }} />
-              {m.label} <span className="text-muted-foreground">({m.unit})</span>
-            </Label>
-            <Input
-              id={m.goalKey}
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={values[m.goalKey]}
-              onChange={(e) => update(m.goalKey, e.target.value)}
-              readOnly={readOnly}
-              className={readOnly ? "cursor-default opacity-75" : undefined}
-            />
-          </div>
-        ))}
+      <div className="divide-y rounded-xl border">
+        {MACROS.map((m) => {
+          const fieldError = fieldErrors[m.key];
+          const preview = formatGoalRange(
+            { min: Number(values[m.key].min) || 0, max: Number(values[m.key].max) || 0 },
+            m.unit,
+          );
+          return (
+            <div key={m.key} className="space-y-3 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="size-2.5 rounded-full" style={{ backgroundColor: m.color }} />
+                  <span className="font-medium">{m.label}</span>
+                  <span className="text-xs text-muted-foreground">({m.unit})</span>
+                </div>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+                  {preview}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <RangeInput
+                  id={`${m.key}_min`}
+                  icon={<ArrowDownToLine className="size-3.5" />}
+                  caption="Floor — at least"
+                  value={values[m.key].min}
+                  onChange={(v) => update(m.key, "min", v)}
+                  readOnly={readOnly}
+                  invalid={Boolean(fieldError)}
+                  emphasized={m.kind === "floor"}
+                />
+                <RangeInput
+                  id={`${m.key}_max`}
+                  icon={<ArrowUpToLine className="size-3.5" />}
+                  caption="Ceiling — at most"
+                  value={values[m.key].max}
+                  onChange={(v) => update(m.key, "max", v)}
+                  readOnly={readOnly}
+                  invalid={Boolean(fieldError)}
+                  emphasized={m.kind === "ceiling"}
+                />
+              </div>
+
+              <p className={fieldError ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                {fieldError ?? KIND_HINT[m.kind]}
+              </p>
+            </div>
+          );
+        })}
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        Leave a field blank for no limit on that side.
+      </p>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
       {readOnly ? (
@@ -91,16 +158,65 @@ export function GoalsForm({
             </p>
           )}
           <div className="flex items-center gap-3">
-            <Button type="submit" disabled={pending || disabled} size="lg">
+            <Button type="submit" disabled={pending || disabled || hasErrors} size="lg">
               {pending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
               Save goals
             </Button>
-            {saved && !pending && (
-              <span className="text-sm font-medium text-primary">Saved!</span>
-            )}
+            {saved && !pending && <span className="text-sm font-medium text-primary">Saved!</span>}
           </div>
         </>
       )}
     </form>
+  );
+}
+
+function RangeInput({
+  id,
+  icon,
+  caption,
+  value,
+  onChange,
+  readOnly,
+  invalid,
+  emphasized,
+}: {
+  id: string;
+  icon: React.ReactNode;
+  caption: string;
+  value: string;
+  onChange: (v: string) => void;
+  readOnly: boolean;
+  invalid: boolean;
+  emphasized: boolean;
+}) {
+  return (
+    <div className="space-y-1">
+      <Label
+        htmlFor={id}
+        className={
+          emphasized
+            ? "flex items-center gap-1 text-xs font-medium text-foreground"
+            : "flex items-center gap-1 text-xs font-normal text-muted-foreground"
+        }
+      >
+        {icon}
+        {caption}
+      </Label>
+      <Input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        min={0}
+        placeholder="—"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        readOnly={readOnly}
+        aria-invalid={invalid}
+        className={
+          (invalid ? "border-destructive focus-visible:ring-destructive/40 " : "") +
+          (readOnly ? "cursor-default opacity-75" : "")
+        }
+      />
+    </div>
   );
 }
