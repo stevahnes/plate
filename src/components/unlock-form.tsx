@@ -27,7 +27,7 @@ export function UnlockForm({ from }: { from: string }) {
         <Input
           name="passcode"
           type="password"
-          inputMode="numeric"
+          inputMode="text"
           autoFocus
           autoComplete="current-password"
           placeholder="Enter passcode"
