@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { appendGoals } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
-import type { Goals } from "@/lib/types";
+import { MACROS } from "@/lib/macros";
+import type { GoalRange, Goals, MacroKey } from "@/lib/types";
 
 async function assertEditRole(): Promise<void> {
   const editPasscode = process.env.APP_PASSCODE;
@@ -22,28 +23,43 @@ export interface GoalsResult {
   error?: string;
 }
 
+export type GoalsInput = Record<MacroKey, GoalRange>;
+
+function sanitizeRange(range: GoalRange): GoalRange {
+  return {
+    min: Math.max(0, Math.round(range?.min || 0)),
+    max: Math.max(0, Math.round(range?.max || 0)),
+  };
+}
+
 /** Appends a new goals row (newest row is treated as active). */
-export async function saveGoals(input: {
-  target_calories: number;
-  target_protein_g: number;
-  target_carbs_g: number;
-  target_fats_g: number;
-  target_cholesterol_mg: number;
-}): Promise<GoalsResult> {
+export async function saveGoals(input: GoalsInput): Promise<GoalsResult> {
   const goals: Goals = {
     timestamp: new Date().toISOString(),
-    target_calories: Math.max(0, Math.round(input.target_calories)),
-    target_protein_g: Math.max(0, Math.round(input.target_protein_g)),
-    target_carbs_g: Math.max(0, Math.round(input.target_carbs_g)),
-    target_fats_g: Math.max(0, Math.round(input.target_fats_g)),
-    target_cholesterol_mg: Math.max(0, Math.round(input.target_cholesterol_mg)),
+    calories: sanitizeRange(input.calories),
+    protein_g: sanitizeRange(input.protein_g),
+    carbs_g: sanitizeRange(input.carbs_g),
+    fats_g: sanitizeRange(input.fats_g),
+    cholesterol_mg: sanitizeRange(input.cholesterol_mg),
   };
+
+  // A floor above a ceiling is contradictory — reject with a clear message.
+  for (const m of MACROS) {
+    const r = goals[m.key];
+    if (r.min > 0 && r.max > 0 && r.min > r.max) {
+      return {
+        ok: false,
+        error: `${m.label}: the floor (${r.min}) can't be higher than the ceiling (${r.max}).`,
+      };
+    }
+  }
 
   try {
     await assertEditRole();
     await appendGoals(goals);
     revalidatePath("/");
     revalidatePath("/goals");
+    revalidatePath("/trends");
     return { ok: true };
   } catch (err) {
     console.error("saveGoals failed", err);
