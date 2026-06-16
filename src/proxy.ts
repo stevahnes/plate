@@ -2,16 +2,22 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, passcodeToken } from "@/lib/auth";
 
 export async function proxy(req: NextRequest) {
-  const passcode = process.env.APP_PASSCODE;
+  const editPasscode = process.env.APP_PASSCODE;
 
   // No passcode configured → app is unlocked.
-  if (!passcode) return NextResponse.next();
+  if (!editPasscode) return NextResponse.next();
 
   const cookie = req.cookies.get(AUTH_COOKIE)?.value;
-  const expected = await passcodeToken(passcode);
 
-  if (cookie && cookie === expected) {
-    return NextResponse.next();
+  if (cookie) {
+    const editToken = await passcodeToken(editPasscode, "edit");
+    if (cookie === editToken) return NextResponse.next();
+
+    const viewPasscode = process.env.APP_VIEW_PASSCODE;
+    if (viewPasscode) {
+      const viewToken = await passcodeToken(viewPasscode, "view");
+      if (cookie === viewToken) return NextResponse.next();
+    }
   }
 
   const url = req.nextUrl.clone();

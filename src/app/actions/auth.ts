@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { AUTH_COOKIE, passcodeToken } from "@/lib/auth";
+import { AUTH_COOKIE, passcodeToken, getSessionRole } from "@/lib/auth";
 
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
@@ -15,21 +15,31 @@ export async function unlock(
   _prev: UnlockState,
   formData: FormData
 ): Promise<UnlockState> {
-  const expected = process.env.APP_PASSCODE;
+  const editPasscode = process.env.APP_PASSCODE;
 
   // No passcode configured → the app isn't locked; let everyone in.
-  if (!expected) redirect("/");
+  if (!editPasscode) redirect("/");
 
   const passcode = String(formData.get("passcode") ?? "");
   const fromRaw = String(formData.get("from") ?? "/");
   // Only allow internal redirects.
   const from = fromRaw.startsWith("/") && !fromRaw.startsWith("//") ? fromRaw : "/";
 
-  if (passcode !== expected) {
+  let token: string | null = null;
+
+  if (passcode === editPasscode) {
+    token = await passcodeToken(editPasscode, "edit");
+  } else {
+    const viewPasscode = process.env.APP_VIEW_PASSCODE;
+    if (viewPasscode && passcode === viewPasscode) {
+      token = await passcodeToken(viewPasscode, "view");
+    }
+  }
+
+  if (!token) {
     return { error: "Incorrect passcode. Try again." };
   }
 
-  const token = await passcodeToken(expected);
   const store = await cookies();
   store.set(AUTH_COOKIE, token, {
     httpOnly: true,
@@ -47,4 +57,16 @@ export async function lock(): Promise<void> {
   const store = await cookies();
   store.delete(AUTH_COOKIE);
   redirect("/unlock");
+}
+
+/**
+ * Reads the current session role from the auth cookie.
+ * Returns null when no passcode is configured (open access).
+ */
+export async function getRole() {
+  const editPasscode = process.env.APP_PASSCODE;
+  if (!editPasscode) return null; // no lock → open access
+
+  const store = await cookies();
+  return getSessionRole(store.get(AUTH_COOKIE)?.value);
 }

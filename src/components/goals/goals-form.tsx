@@ -11,7 +11,15 @@ import type { Goals } from "@/lib/types";
 
 type FormState = Record<(typeof MACROS)[number]["goalKey"], string>;
 
-export function GoalsForm({ initial, disabled }: { initial: Goals; disabled: boolean }) {
+export function GoalsForm({
+  initial,
+  disabled,
+  readOnly = false,
+}: {
+  initial: Goals;
+  disabled: boolean;
+  readOnly?: boolean;
+}) {
   const [values, setValues] = useState<FormState>(() => ({
     target_calories: String(initial.target_calories),
     target_protein_g: String(initial.target_protein_g),
@@ -63,27 +71,36 @@ export function GoalsForm({ initial, disabled }: { initial: Goals; disabled: boo
               min={0}
               value={values[m.goalKey]}
               onChange={(e) => update(m.goalKey, e.target.value)}
+              readOnly={readOnly}
+              className={readOnly ? "cursor-default opacity-75" : undefined}
             />
           </div>
         ))}
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
-      {disabled && (
-        <p className="text-sm text-amber-600 dark:text-amber-400">
-          Connect Google Sheets to persist your goals. Changes won&apos;t be saved until then.
+      {readOnly ? (
+        <p className="text-sm text-muted-foreground">
+          You have view-only access. Unlock with the edit passcode to change goals.
         </p>
+      ) : (
+        <>
+          {disabled && (
+            <p className="text-sm text-amber-600 dark:text-amber-400">
+              Connect Google Sheets to persist your goals. Changes won&apos;t be saved until then.
+            </p>
+          )}
+          <div className="flex items-center gap-3">
+            <Button type="submit" disabled={pending || disabled} size="lg">
+              {pending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+              Save goals
+            </Button>
+            {saved && !pending && (
+              <span className="text-sm font-medium text-primary">Saved!</span>
+            )}
+          </div>
+        </>
       )}
-
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={pending || disabled} size="lg">
-          {pending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-          Save goals
-        </Button>
-        {saved && !pending && (
-          <span className="text-sm font-medium text-primary">Saved!</span>
-        )}
-      </div>
     </form>
   );
 }

@@ -1,8 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { appendGoals } from "@/lib/sheets";
+import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import type { Goals } from "@/lib/types";
+
+async function assertEditRole(): Promise<void> {
+  const editPasscode = process.env.APP_PASSCODE;
+  if (!editPasscode) return;
+
+  const store = await cookies();
+  const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
+  if (role !== "edit") {
+    throw new Error("Edit access required. Please unlock with the edit passcode.");
+  }
+}
 
 export interface GoalsResult {
   ok: boolean;
@@ -27,6 +40,7 @@ export async function saveGoals(input: {
   };
 
   try {
+    await assertEditRole();
     await appendGoals(goals);
     revalidatePath("/");
     revalidatePath("/goals");

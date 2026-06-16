@@ -1,12 +1,22 @@
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { ChevronLeft, Utensils } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MealLogger } from "@/components/add/meal-logger";
 import { isAIConfigured } from "@/lib/ai";
+import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-export default function AddPage() {
+export default async function AddPage() {
+  const editPasscode = process.env.APP_PASSCODE;
+  if (editPasscode) {
+    const store = await cookies();
+    const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
+    if (role !== "edit") redirect("/");
+  }
+
   return (
     <div className="mx-auto max-w-xl space-y-5">
       <Link
