@@ -2,9 +2,22 @@
 
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { generateObject } from "ai";
 import { mealModel, isAIConfigured } from "@/lib/ai";
 import { appendLog, deleteLog } from "@/lib/sheets";
+import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
+
+async function assertEditRole(): Promise<void> {
+  const editPasscode = process.env.APP_PASSCODE;
+  if (!editPasscode) return; // app is open — no restriction
+
+  const store = await cookies();
+  const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
+  if (role !== "edit") {
+    throw new Error("Edit access required. Please unlock with the edit passcode.");
+  }
+}
 import {
   mealSchema,
   mealRefinementSchema,
@@ -196,6 +209,7 @@ export async function saveLog(input: {
   /** ISO string of when the meal was eaten. Defaults to now. */
   timestamp?: string;
 }): Promise<SaveResult> {
+  await assertEditRole();
   const parsed = input.timestamp ? new Date(input.timestamp) : new Date();
   const when = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   const log: MealLog = {
@@ -233,6 +247,7 @@ export async function saveLog(input: {
 /** Removes a meal log by id. */
 export async function removeLog(id: string): Promise<SaveResult> {
   try {
+    await assertEditRole();
     await deleteLog(id);
     revalidatePath("/");
     revalidatePath("/log");
