@@ -42,19 +42,9 @@ export default async function DashboardPage() {
       <ConfigBanner configured={configured} />
       <ErrorBanner error={error} />
 
-      <header className="flex items-end justify-between">
-        <div>
-          <p className="text-sm text-muted-foreground">{greeting()}</p>
-          <h1 className="text-2xl font-semibold tracking-tight">Today&apos;s plate</h1>
-        </div>
-        {isEditor && (
-          <Button asChild className="hidden sm:inline-flex">
-            <Link href="/add">
-              <Plus className="size-4" />
-              Quick Log
-            </Link>
-          </Button>
-        )}
+      <header>
+        <p className="text-sm text-muted-foreground">{greeting()}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Today&apos;s plate</h1>
       </header>
 
       {/* Calories hero + secondary macros */}
@@ -69,7 +59,7 @@ export default async function DashboardPage() {
           <CardContent className="flex justify-center pt-2">
             <MacroRing
               value={totals.calories}
-              goal={goals.target_calories}
+              range={goals.calories}
               label="Eaten today"
               unit={calorieMacro.unit}
               color={calorieMacro.color}
@@ -88,7 +78,7 @@ export default async function DashboardPage() {
               <MacroBar
                 key={m.key}
                 value={totals[m.key]}
-                goal={goals[m.goalKey]}
+                range={goals[m.key]}
                 label={m.label}
                 unit={m.unit}
                 color={m.color}
@@ -111,7 +101,7 @@ export default async function DashboardPage() {
             </Link>
           </CardHeader>
           <CardContent>
-            <CalorieSparkline data={week} goal={goals.target_calories} />
+            <CalorieSparkline data={week} range={goals.calories} />
           </CardContent>
         </Card>
 
