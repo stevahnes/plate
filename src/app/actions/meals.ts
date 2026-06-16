@@ -22,11 +22,12 @@ export interface AnalyzeResult {
 }
 
 /**
- * Uses the configured OpenAI vision model + generateObject to estimate the nutritional
- * profile of a meal from an image and/or free-text notes.
+ * Uses the configured OpenAI vision model + generateObject to estimate the
+ * nutritional profile of a meal from one or more images and/or free-text notes.
+ * Multiple images (e.g. different angles) improve accuracy.
  */
 export async function analyzeMealImage(
-  base64Image: string | null,
+  base64Images: string[],
   userNotes?: string,
 ): Promise<AnalyzeResult> {
   if (!isAIConfigured()) {
@@ -37,16 +38,26 @@ export async function analyzeMealImage(
     };
   }
 
-  if (!base64Image && !userNotes?.trim()) {
+  const images = base64Images?.filter(Boolean) ?? [];
+  if (images.length === 0 && !userNotes?.trim()) {
     return { ok: false, error: "Provide a photo or a description to analyze." };
   }
 
   const content: Array<
     { type: "text"; text: string } | { type: "image"; image: string }
-  > = [{ type: "text", text: `User notes: ${userNotes?.trim() || "None"}` }];
+  > = [
+    {
+      type: "text",
+      text:
+        `User notes: ${userNotes?.trim() || "None"}` +
+        (images.length > 1
+          ? `\n\nThe ${images.length} images show the SAME meal from different angles — combine them into a single estimate, do not sum them.`
+          : ""),
+    },
+  ];
 
-  if (base64Image) {
-    content.push({ type: "image", image: base64Image });
+  for (const image of images) {
+    content.push({ type: "image", image });
   }
 
   try {
@@ -57,7 +68,9 @@ export async function analyzeMealImage(
         {
           role: "system",
           content:
-            "You are an expert nutritionist. Analyze the provided image of food or a menu. " +
+            "You are an expert nutritionist. Analyze the provided image(s) of food or a menu. " +
+            "When multiple images are given, they depict the same meal from different angles — " +
+            "treat them as one meal and produce a single combined estimate. " +
             "Estimate the nutritional content based on standard serving sizes, factoring in user notes. " +
             "Return exact numbers. If only notes are provided with no image, estimate from the notes.",
         },
@@ -99,10 +112,10 @@ export async function refineMealAnalysis(args: {
   current: MealAnalysis;
   message: string;
   userNotes?: string;
-  base64Image?: string | null;
+  base64Images?: string[] | null;
   history?: RefineTurn[];
 }): Promise<RefineResult> {
-  const { current, message, userNotes, base64Image, history } = args;
+  const { current, message, userNotes, base64Images, history } = args;
 
   if (!isAIConfigured()) {
     return {
@@ -114,6 +127,8 @@ export async function refineMealAnalysis(args: {
   if (!message.trim()) {
     return { ok: false, error: "Type a question or challenge for the AI." };
   }
+
+  const images = base64Images?.filter(Boolean) ?? [];
 
   const content: Array<
     { type: "text"; text: string } | { type: "image"; image: string }
@@ -128,8 +143,8 @@ export async function refineMealAnalysis(args: {
     },
   ];
 
-  if (base64Image) {
-    content.push({ type: "image", image: base64Image });
+  for (const image of images) {
+    content.push({ type: "image", image });
   }
 
   try {
