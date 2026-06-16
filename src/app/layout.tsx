@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
+import { ThemeProvider } from "@/components/theme-provider";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
 const geistSans = Geist({
@@ -16,13 +17,23 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  applicationName: "Plate",
   title: "Plate — AI Meal Tracker",
   description:
     "Snap a photo, let AI estimate the macros. Frictionless meal logging backed by Google Sheets.",
+  appleWebApp: {
+    capable: true,
+    title: "Plate",
+    statusBarStyle: "default",
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#16a34a",
+  // Follows the OS scheme for the browser/PWA status-bar tint.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#16a34a" },
+    { media: "(prefers-color-scheme: dark)", color: "#14211a" },
+  ],
   width: "device-width",
   initialScale: 1,
 };
@@ -38,9 +49,20 @@ export default async function RootLayout({
   const isEditor = role === null || role === "edit";
 
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full`}>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${geistSans.variable} ${geistMono.variable} h-full`}
+    >
       <body className="min-h-full">
-        <AppShell isEditor={isEditor}>{children}</AppShell>
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="system"
+          enableSystem
+          disableTransitionOnChange
+        >
+          <AppShell isEditor={isEditor}>{children}</AppShell>
+        </ThemeProvider>
       </body>
     </html>
   );
