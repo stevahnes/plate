@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { Clock, MapPin, NotebookPen, Plus } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { loadData } from "@/lib/data";
 import { sumTotals } from "@/lib/nutrition";
 import { MEAL_TYPES, type MealLog } from "@/lib/types";
 import { formatNumber, toDateKey } from "@/lib/utils";
+import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,10 @@ export default async function LogPage({
 }) {
   const { date } = await searchParams;
   const activeDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : toDateKey();
+
+  const store = await cookies();
+  const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
+  const isEditor = role === null || role === "edit";
 
   const { logs, configured, error } = await loadData();
   const dayLogs = logs.filter((l) => l.date === activeDate);
@@ -66,12 +72,14 @@ export default async function LogPage({
       {grouped.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-12 text-center">
           <p className="text-sm text-muted-foreground">No meals logged for this day.</p>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/add">
-              <Plus className="size-4" />
-              Log a meal
-            </Link>
-          </Button>
+          {isEditor && (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/add">
+                <Plus className="size-4" />
+                Log a meal
+              </Link>
+            </Button>
+          )}
         </div>
       ) : (
         <div className="space-y-6">
@@ -80,7 +88,7 @@ export default async function LogPage({
               <h2 className="text-sm font-semibold text-muted-foreground">{group.type}</h2>
               <div className="space-y-3">
                 {group.items.map((log) => (
-                  <MealCard key={log.id} log={log} time={formatTime(log.timestamp)} />
+                  <MealCard key={log.id} log={log} time={formatTime(log.timestamp)} isEditor={isEditor} />
                 ))}
               </div>
             </section>
@@ -103,7 +111,7 @@ function Stat({ label, value, unit }: { label: string; value: string; unit: stri
   );
 }
 
-function MealCard({ log, time }: { log: MealLog; time: string }) {
+function MealCard({ log, time, isEditor }: { log: MealLog; time: string; isEditor: boolean }) {
   return (
     <Card>
       <CardContent className="space-y-2.5 p-4">
@@ -125,7 +133,7 @@ function MealCard({ log, time }: { log: MealLog; time: string }) {
               )}
             </div>
           </div>
-          <DeleteButton id={log.id} />
+          {isEditor && <DeleteButton id={log.id} />}
         </div>
         <MacroPills log={log} />
       </CardContent>
