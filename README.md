@@ -5,7 +5,7 @@ and an AI model estimates the nutritional profile — Calories, Protein, Carbs, 
 Cholesterol. Everything is stored in a Google Sheet that acts as a lightweight database.
 
 Built with **Next.js (App Router)**, **Tailwind CSS** + shadcn-style UI, the **Vercel AI SDK**
-(`ai` + `@ai-sdk/openai`, using `gpt-4.1-mini`), **Google Sheets** via `googleapis`, **Recharts**,
+(`ai` + `@ai-sdk/openai`, using `gpt-5.4-mini`), **Google Sheets** via `googleapis`, **Recharts**,
 and **Lucide** icons.
 
 ---
@@ -58,7 +58,7 @@ APP_PASSCODE=1234
 
 # OpenAI (Vercel AI SDK)
 OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-4.1-mini          # override if needed
+OPENAI_MODEL=gpt-5.4-mini          # latest vision mini; use gpt-5.5 for flagship
 
 # Google Sheets
 GOOGLE_SHEET_ID=...                # the id in the spreadsheet URL
@@ -120,7 +120,8 @@ This endpoint is disabled when `NODE_ENV=production`.
 ## How the AI works
 
 - **`analyzeMealImage`** (`src/app/actions/meals.ts`) — a Server Action that sends the
-  (downscaled) image + notes to `gpt-4.1-mini` via `generateObject`, enforcing a `zod`
+  (downscaled) image + notes to the configured model (`gpt-5.4-mini` by default) via
+  `generateObject`, enforcing a `zod`
   schema so the result maps cleanly onto the `Logs` columns. Images are resized on the
   client (`src/lib/image.ts`) before upload to keep the payload small.
 - **`/api/suggest`** — a Route Handler that uses `generateText` to suggest a quick meal
