@@ -37,47 +37,58 @@ interface Draft extends MealAnalysis {
   location: string;
 }
 
+const MAX_IMAGES = 5;
+
 export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   const router = useRouter();
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const [phase, setPhase] = useState<Phase>("input");
-  const [image, setImage] = useState<string | null>(null);
+  const [images, setImages] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [location, setLocation] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, startTransition] = useTransition();
   // Captured the moment the page opens; user can override before saving.
-  const [loggedAt, setLoggedAt] = useState(() =>
-    toDateTimeLocalValue(new Date()),
-  );
+  const [loggedAt, setLoggedAt] = useState(() => toDateTimeLocalValue(new Date()));
   // "Challenge the AI" review conversation.
   const [challenge, setChallenge] = useState("");
   const [chat, setChat] = useState<RefineTurn[]>([]);
   const [refining, startRefine] = useTransition();
 
-  async function handleFile(file: File | undefined) {
-    if (!file) return;
+  async function handleFiles(list: FileList | null) {
+    if (!list || list.length === 0) return;
     setError(null);
-    try {
-      const dataUrl = await fileToResizedDataUrl(file);
-      setImage(dataUrl);
-    } catch {
-      setError("Couldn't read that image. Try a different photo.");
+    const remaining = MAX_IMAGES - images.length;
+    if (remaining <= 0) {
+      setError(`You can attach up to ${MAX_IMAGES} photos.`);
+      return;
     }
+    const files = Array.from(list).slice(0, remaining);
+    try {
+      const urls = await Promise.all(files.map((f) => fileToResizedDataUrl(f)));
+      setImages((prev) => [...prev, ...urls]);
+    } catch {
+      setError("Couldn't read one of those images. Try a different photo.");
+    }
+  }
+
+  function removeImage(index: number) {
+    setImages((prev) => prev.filter((_, i) => i !== index));
   }
 
   function analyze() {
     setError(null);
-    if (!image && !notes.trim()) {
-      setError("Add a photo or a short description to analyze.");
+    if (images.length === 0 && !notes.trim()) {
+      setError("Add at least one photo or a short description to analyze.");
       return;
     }
     setPhase("analyzing");
     setChat([]);
     startTransition(async () => {
-      const res = await analyzeMealImage(image, notes);
+      const res = await analyzeMealImage(images, notes);
       if (res.ok && res.data) {
         setDraft({ ...res.data, location });
         setPhase("confirm");
@@ -109,7 +120,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
         },
         message,
         userNotes: notes,
-        base64Image: image,
+        base64Images: images,
         history: historySnapshot,
       });
       if (res.ok && res.data) {
@@ -163,7 +174,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   }
 
   if (phase === "analyzing") {
-    return <AnalyzingState image={image} />;
+    return <AnalyzingState images={images} />;
   }
 
   if (phase === "confirm" && draft) {
@@ -171,18 +182,21 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
       <div className="space-y-5">
         <div className="flex items-center gap-2 rounded-lg bg-primary/5 p-3 text-sm">
           <Sparkles className="size-4 shrink-0 text-primary" />
-          <span>
-            AI estimate ready — review and tweak anything before saving.
-          </span>
+          <span>AI estimate ready — review and tweak anything before saving.</span>
         </div>
 
-        {image && (
-          /* eslint-disable-next-line @next/next/no-img-element */
-          <img
-            src={image}
-            alt="Meal"
-            className="h-40 w-full rounded-xl object-cover"
-          />
+        {images.length > 0 && (
+          <div className="no-scrollbar flex gap-2 overflow-x-auto">
+            {images.map((img, i) => (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                key={i}
+                src={img}
+                alt={`Meal ${i + 1}`}
+                className="h-24 w-24 shrink-0 rounded-lg object-cover"
+              />
+            ))}
+          </div>
         )}
 
         <div className="space-y-1.5">
@@ -218,9 +232,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
             <Select
               id="meal_type"
               value={draft.meal_type}
-              onChange={(e) =>
-                updateDraft("meal_type", e.target.value as MealType)
-              }
+              onChange={(e) => updateDraft("meal_type", e.target.value as MealType)}
             >
               {MEAL_TYPES.map((t) => (
                 <option key={t} value={t}>
@@ -261,9 +273,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
                 inputMode="numeric"
                 min={0}
                 value={draft[m.key]}
-                onChange={(e) =>
-                  updateDraft(m.key, Number(e.target.value) || 0)
-                }
+                onChange={(e) => updateDraft(m.key, Number(e.target.value) || 0)}
               />
             </div>
           ))}
@@ -345,12 +355,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <div className="flex flex-col gap-3 sm:flex-row">
-          <Button
-            onClick={save}
-            disabled={pending || refining}
-            size="lg"
-            className="flex-1"
-          >
+          <Button onClick={save} disabled={pending || refining} size="lg" className="flex-1">
             {pending ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
@@ -383,52 +388,82 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
         </p>
       )}
 
+      {/* Camera input (opens the camera on mobile) and library input (multi-select). */}
       <input
-        ref={fileInputRef}
+        ref={cameraInputRef}
         type="file"
         accept="image/*"
         capture="environment"
         className="hidden"
-        onChange={(e) => handleFile(e.target.files?.[0])}
+        onChange={(e) => {
+          handleFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={uploadInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          handleFiles(e.target.files);
+          e.target.value = "";
+        }}
       />
 
-      {image ? (
-        <div className="relative">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={image}
-            alt="Selected meal"
-            className="h-56 w-full rounded-xl object-cover"
-          />
-          <button
-            onClick={() => setImage(null)}
-            aria-label="Remove image"
-            className="absolute right-2 top-2 flex size-8 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"
-          >
-            <X className="size-4" />
-          </button>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <Label>
+            Photos{" "}
+            <span className="font-normal text-muted-foreground">
+              {images.length > 0 ? `(${images.length}/${MAX_IMAGES})` : "(optional)"}
+            </span>
+          </Label>
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="flex w-full flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-border bg-muted/30 py-12 transition-colors hover:border-primary/50 hover:bg-primary/5"
-        >
-          <span className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Camera className="size-7" />
-          </span>
-          <div className="text-center">
-            <p className="font-medium">Add a photo of your meal</p>
-            <p className="text-sm text-muted-foreground">
-              Tap to take a photo or choose from library
-            </p>
+
+        {images.length > 0 && (
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+            {images.map((img, i) => (
+              <div key={i} className="group relative aspect-square">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={img}
+                  alt={`Meal ${i + 1}`}
+                  className="size-full rounded-lg object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeImage(i)}
+                  aria-label={`Remove photo ${i + 1}`}
+                  className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
-          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-primary">
-            <ImagePlus className="size-4" />
-            Choose image
-          </span>
-        </button>
-      )}
+        )}
+
+        {images.length < MAX_IMAGES && (
+          <div className="grid grid-cols-2 gap-3">
+            <PhotoButton
+              icon={Camera}
+              label="Take photo"
+              onClick={() => cameraInputRef.current?.click()}
+            />
+            <PhotoButton
+              icon={ImagePlus}
+              label={images.length > 0 ? "Upload more" : "Upload image(s)"}
+              onClick={() => uploadInputRef.current?.click()}
+            />
+          </div>
+        )}
+
+        <p className="text-xs text-muted-foreground">
+          Add multiple angles (up to {MAX_IMAGES}) for a more accurate estimate.
+        </p>
+      </div>
 
       <div className="space-y-1.5">
         <Label htmlFor="notes">Notes (optional)</Label>
@@ -470,20 +505,48 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   );
 }
 
-function AnalyzingState({ image }: { image: string | null }) {
+function PhotoButton({
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  icon: React.ElementType;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border bg-muted/30 py-7 transition-colors hover:border-primary/50 hover:bg-primary/5"
+    >
+      <span className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <Icon className="size-5" />
+      </span>
+      <span className="text-sm font-medium">{label}</span>
+    </button>
+  );
+}
+
+function AnalyzingState({ images }: { images: string[] }) {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-center gap-2 rounded-lg bg-primary/5 p-3 text-sm font-medium text-primary">
         <Loader2 className="size-4 animate-spin" />
         Analyzing your meal with AI…
       </div>
-      {image && (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img
-          src={image}
-          alt="Analyzing"
-          className="h-40 w-full rounded-xl object-cover opacity-70"
-        />
+      {images.length > 0 && (
+        <div className="no-scrollbar flex gap-2 overflow-x-auto">
+          {images.map((img, i) => (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              key={i}
+              src={img}
+              alt={`Analyzing ${i + 1}`}
+              className="h-24 w-24 shrink-0 rounded-lg object-cover opacity-70"
+            />
+          ))}
+        </div>
       )}
       <div className="space-y-3">
         <Skeleton className="h-5 w-2/3" />
