@@ -24,7 +24,10 @@ export default async function UnlockPage({
           <div>
             <h1 className="text-xl font-semibold tracking-tight">Plate is locked</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Enter your passcode to continue.
+              Enter your passcode to continue.{" "}
+              {process.env.APP_VIEW_PASSCODE
+                ? "Use the edit passcode for full access, or the view passcode for read-only access."
+                : null}
             </p>
           </div>
         </div>
