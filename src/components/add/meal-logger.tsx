@@ -7,6 +7,8 @@ import {
   ImagePlus,
   Loader2,
   MapPin,
+  MessageCircle,
+  Send,
   Sparkles,
   X,
   Check,
@@ -18,11 +20,16 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { analyzeMealImage, saveLog } from "@/app/actions/meals";
+import {
+  analyzeMealImage,
+  refineMealAnalysis,
+  saveLog,
+  type RefineTurn,
+} from "@/app/actions/meals";
 import { MACROS } from "@/lib/macros";
 import { MEAL_TYPES, type MealAnalysis, type MealType } from "@/lib/types";
 import { fileToResizedDataUrl } from "@/lib/image";
-import { toDateTimeLocalValue } from "@/lib/utils";
+import { cn, toDateTimeLocalValue } from "@/lib/utils";
 
 type Phase = "input" | "analyzing" | "confirm";
 
@@ -45,6 +52,10 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   const [loggedAt, setLoggedAt] = useState(() =>
     toDateTimeLocalValue(new Date()),
   );
+  // "Challenge the AI" review conversation.
+  const [challenge, setChallenge] = useState("");
+  const [chat, setChat] = useState<RefineTurn[]>([]);
+  const [refining, startRefine] = useTransition();
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
@@ -64,6 +75,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
       return;
     }
     setPhase("analyzing");
+    setChat([]);
     startTransition(async () => {
       const res = await analyzeMealImage(image, notes);
       if (res.ok && res.data) {
@@ -72,6 +84,40 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
       } else {
         setError(res.error ?? "Analysis failed.");
         setPhase("input");
+      }
+    });
+  }
+
+  function challengeAI() {
+    if (!draft) return;
+    const message = challenge.trim();
+    if (!message) return;
+    setError(null);
+    const historySnapshot = chat;
+    setChat((c) => [...c, { role: "user", text: message }]);
+    setChallenge("");
+    startRefine(async () => {
+      const res = await refineMealAnalysis({
+        current: {
+          meal_type: draft.meal_type,
+          description: draft.description,
+          calories: draft.calories,
+          protein_g: draft.protein_g,
+          carbs_g: draft.carbs_g,
+          fats_g: draft.fats_g,
+          cholesterol_mg: draft.cholesterol_mg,
+        },
+        message,
+        userNotes: notes,
+        base64Image: image,
+        history: historySnapshot,
+      });
+      if (res.ok && res.data) {
+        const { reply, ...estimate } = res.data;
+        setDraft((d) => (d ? { ...d, ...estimate } : d));
+        setChat((c) => [...c, { role: "assistant", text: reply }]);
+      } else {
+        setError(res.error ?? "Couldn't refine the estimate.");
       }
     });
   }
@@ -108,6 +154,8 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
     setPhase("input");
     setDraft(null);
     setError(null);
+    setChat([]);
+    setChallenge("");
   }
 
   function updateDraft<K extends keyof Draft>(key: K, value: Draft[K]) {
@@ -221,12 +269,85 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
           ))}
         </div>
 
+        {/* Challenge / ask the AI before saving */}
+        <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <MessageCircle className="size-4 text-primary" />
+            Challenge or ask the AI
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Not convinced by the numbers? Push back or ask for detail — the AI will
+            re-evaluate and update the estimate above.
+          </p>
+
+          {chat.length > 0 && (
+            <div className="space-y-2">
+              {chat.map((turn, i) => (
+                <div
+                  key={i}
+                  className={cn(
+                    "flex",
+                    turn.role === "user" ? "justify-end" : "justify-start",
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm",
+                      turn.role === "user"
+                        ? "bg-primary text-primary-foreground"
+                        : "border bg-card",
+                    )}
+                  >
+                    {turn.text}
+                  </div>
+                </div>
+              ))}
+              {refining && (
+                <div className="flex justify-start">
+                  <div className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    Re-evaluating…
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <Input
+              value={challenge}
+              onChange={(e) => setChallenge(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  challengeAI();
+                }
+              }}
+              placeholder="e.g. That seems high — it was a small portion"
+              disabled={refining || pending}
+            />
+            <Button
+              type="button"
+              onClick={challengeAI}
+              disabled={refining || pending || !challenge.trim()}
+              size="icon"
+              aria-label="Send to the AI"
+            >
+              {refining ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Send className="size-4" />
+              )}
+            </Button>
+          </div>
+        </div>
+
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <div className="flex flex-col gap-3 sm:flex-row">
           <Button
             onClick={save}
-            disabled={pending}
+            disabled={pending || refining}
             size="lg"
             className="flex-1"
           >
@@ -241,7 +362,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
             onClick={reset}
             variant="outline"
             size="lg"
-            disabled={pending}
+            disabled={pending || refining}
           >
             <RotateCcw className="size-4" />
             Start over
@@ -354,7 +475,7 @@ function AnalyzingState({ image }: { image: string | null }) {
     <div className="space-y-5">
       <div className="flex items-center justify-center gap-2 rounded-lg bg-primary/5 p-3 text-sm font-medium text-primary">
         <Loader2 className="size-4 animate-spin" />
-        Analyzing your meal with gpt-4.1-mini…
+        Analyzing your meal with AI…
       </div>
       {image && (
         /* eslint-disable-next-line @next/next/no-img-element */

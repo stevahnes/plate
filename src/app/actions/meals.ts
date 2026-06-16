@@ -7,7 +7,9 @@ import { mealModel, isAIConfigured } from "@/lib/ai";
 import { appendLog, deleteLog } from "@/lib/sheets";
 import {
   mealSchema,
+  mealRefinementSchema,
   type MealAnalysis,
+  type MealRefinement,
   type MealLog,
   type MealType,
 } from "@/lib/types";
@@ -20,7 +22,7 @@ export interface AnalyzeResult {
 }
 
 /**
- * Uses gpt-4.1-mini vision + generateObject to estimate the nutritional
+ * Uses the configured OpenAI vision model + generateObject to estimate the nutritional
  * profile of a meal from an image and/or free-text notes.
  */
 export async function analyzeMealImage(
@@ -72,6 +74,91 @@ export async function analyzeMealImage(
         err instanceof Error
           ? `AI analysis failed: ${err.message}`
           : "AI analysis failed.",
+    };
+  }
+}
+
+export interface RefineTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface RefineResult {
+  ok: boolean;
+  data?: MealRefinement;
+  error?: string;
+}
+
+/**
+ * Lets the user challenge or question a pending estimate during review. Takes
+ * the current (possibly hand-edited) estimate plus the user's plain-text
+ * message and returns a re-evaluated estimate together with a short reply.
+ * The original image is reused for grounding when available.
+ */
+export async function refineMealAnalysis(args: {
+  current: MealAnalysis;
+  message: string;
+  userNotes?: string;
+  base64Image?: string | null;
+  history?: RefineTurn[];
+}): Promise<RefineResult> {
+  const { current, message, userNotes, base64Image, history } = args;
+
+  if (!isAIConfigured()) {
+    return {
+      ok: false,
+      error: "OpenAI is not configured. Set OPENAI_API_KEY to enable AI analysis.",
+    };
+  }
+
+  if (!message.trim()) {
+    return { ok: false, error: "Type a question or challenge for the AI." };
+  }
+
+  const content: Array<
+    { type: "text"; text: string } | { type: "image"; image: string }
+  > = [
+    {
+      type: "text",
+      text:
+        `Original notes: ${userNotes?.trim() || "None"}\n` +
+        `Current estimate (may include my manual edits):\n` +
+        `${JSON.stringify(current)}\n\n` +
+        `My message: ${message.trim()}`,
+    },
+  ];
+
+  if (base64Image) {
+    content.push({ type: "image", image: base64Image });
+  }
+
+  try {
+    const { object } = await generateObject({
+      model: mealModel,
+      schema: mealRefinementSchema,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are an expert nutritionist reviewing a meal estimate you previously produced. " +
+            "The user may challenge your numbers, push back, or ask for more detail or clarification. " +
+            "Carefully re-evaluate. If a change is warranted, adjust the numbers; if your estimate is " +
+            "sound, keep it and explain why. Always return the COMPLETE updated estimate (all fields), " +
+            "and put a concise, friendly 1-3 sentence response in `reply` that directly addresses the " +
+            "user's message. Base estimates on standard serving sizes.",
+        },
+        ...(history ?? []).map((t) => ({ role: t.role, content: t.text })),
+        { role: "user" as const, content },
+      ],
+    });
+
+    return { ok: true, data: object };
+  } catch (err) {
+    console.error("refineMealAnalysis failed", err);
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? `AI refinement failed: ${err.message}` : "AI refinement failed.",
     };
   }
 }
