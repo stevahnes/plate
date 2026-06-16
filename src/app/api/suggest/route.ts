@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { generateObject } from "ai";
 import { mealModel, isAIConfigured } from "@/lib/ai";
@@ -7,6 +8,7 @@ import { sumTotals } from "@/lib/nutrition";
 import { evaluateGoal } from "@/lib/goals";
 import { MACROS } from "@/lib/macros";
 import { toDateKey } from "@/lib/utils";
+import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import type { MealLog } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +50,19 @@ function timeContext(hour: number): { label: string; guidance: string } {
 
 
 export async function GET(request: Request) {
+  // Meal suggestions are an edit-only feature. When an edit passcode is
+  // configured, view-only sessions are not allowed to generate them.
+  if (process.env.APP_PASSCODE) {
+    const store = await cookies();
+    const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
+    if (role !== "edit") {
+      return NextResponse.json(
+        { error: "Edit access required to generate meal suggestions." },
+        { status: 403 }
+      );
+    }
+  }
+
   if (!isAIConfigured()) {
     return NextResponse.json(
       { error: "AI is not configured. Set OPENAI_API_KEY." },

@@ -89,7 +89,7 @@ export default async function DashboardPage() {
       </div>
 
       {/* Trend + suggestion */}
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className={isEditor ? "grid gap-5 lg:grid-cols-2" : "grid gap-5"}>
         <Card>
           <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
@@ -105,17 +105,19 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles className="size-4 text-primary" />
-              What should I eat?
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <SuggestionWidget />
-          </CardContent>
-        </Card>
+        {isEditor && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Sparkles className="size-4 text-primary" />
+                What should I eat?
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <SuggestionWidget />
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Today summary */}
