@@ -10,6 +10,7 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -20,6 +21,7 @@ import { Flame } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MACROS } from "@/lib/macros";
 import { averageTotals, type DailyTotals } from "@/lib/nutrition";
+import { formatGoalRange } from "@/lib/goals";
 import { cn, formatNumber } from "@/lib/utils";
 import type { Goals } from "@/lib/types";
 import { ClientOnly } from "@/components/client-only";
@@ -77,7 +79,7 @@ export function TrendCharts({ data, goals }: { data: DailyTotals[]; goals: Goals
                 <span className="ml-1 text-xs font-normal text-muted-foreground">{m.unit}</span>
               </p>
               <p className="text-xs text-muted-foreground">
-                goal {formatNumber(goals[m.goalKey])}
+                goal {formatGoalRange(goals[m.key])}
               </p>
             </CardContent>
           </Card>
@@ -104,12 +106,32 @@ export function TrendCharts({ data, goals }: { data: DailyTotals[]; goals: Goals
                   contentStyle={tooltipStyle}
                   formatter={(v) => [`${formatNumber(Number(v))} kcal`, "Calories"]}
                 />
-                <ReferenceLine
-                  y={goals.target_calories}
-                  stroke={macroMeta.color}
-                  strokeDasharray="5 5"
-                  label={{ value: "Goal", position: "right", fontSize: 10, fill: "var(--muted-foreground)" }}
-                />
+                {goals.calories.min > 0 && goals.calories.max > 0 && (
+                  <ReferenceArea
+                    y1={goals.calories.min}
+                    y2={goals.calories.max}
+                    fill={macroMeta.color}
+                    fillOpacity={0.08}
+                    stroke="none"
+                  />
+                )}
+                {goals.calories.min > 0 && (
+                  <ReferenceLine
+                    y={goals.calories.min}
+                    stroke={macroMeta.color}
+                    strokeDasharray="5 5"
+                    strokeOpacity={0.6}
+                    label={{ value: "Floor", position: "right", fontSize: 10, fill: "var(--muted-foreground)" }}
+                  />
+                )}
+                {goals.calories.max > 0 && (
+                  <ReferenceLine
+                    y={goals.calories.max}
+                    stroke={macroMeta.color}
+                    strokeDasharray="5 5"
+                    label={{ value: "Ceiling", position: "right", fontSize: 10, fill: "var(--muted-foreground)" }}
+                  />
+                )}
                 <Line
                   type="monotone"
                   dataKey="calories"
@@ -176,7 +198,14 @@ export function TrendCharts({ data, goals }: { data: DailyTotals[]; goals: Goals
                   contentStyle={tooltipStyle}
                   formatter={(v) => [`${formatNumber(Number(v))} mg`, "Cholesterol"]}
                 />
-                <ReferenceLine y={goals.target_cholesterol_mg} stroke="var(--cholesterol)" strokeDasharray="5 5" />
+                {goals.cholesterol_mg.max > 0 && (
+                  <ReferenceLine
+                    y={goals.cholesterol_mg.max}
+                    stroke="var(--cholesterol)"
+                    strokeDasharray="5 5"
+                    label={{ value: "Ceiling", position: "right", fontSize: 10, fill: "var(--muted-foreground)" }}
+                  />
+                )}
                 <Area
                   type="monotone"
                   dataKey="cholesterol_mg"
