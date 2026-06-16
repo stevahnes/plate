@@ -68,32 +68,22 @@ export function AppShell({
             </span>
             <span className="font-semibold">Plate</span>
           </Link>
-          <div className="flex items-center gap-2">
-            <form action={lock}>
-              <button
-                type="submit"
-                aria-label="Log out"
-                className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <LogOut className="size-[18px]" />
-              </button>
-            </form>
-            {isEditor && (
-              <Button asChild size="sm">
-                <Link href="/add">
-                  <Plus className="size-4" />
-                  Quick Log
-                </Link>
-              </Button>
-            )}
-          </div>
+          <form action={lock}>
+            <button
+              type="submit"
+              aria-label="Log out"
+              className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <LogOut className="size-[18px]" />
+            </button>
+          </form>
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 lg:px-8 lg:pb-10 lg:pt-8">
           {children}
         </main>
 
-        <MobileNav />
+        <MobileNav isEditor={isEditor} />
       </div>
     </div>
   );
