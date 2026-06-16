@@ -2,12 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Salad, Plus, LockKeyhole } from "lucide-react";
+import { Salad, Plus, LogOut } from "lucide-react";
 import { SidebarNav, MobileNav } from "@/components/nav";
 import { Button } from "@/components/ui/button";
 import { lock } from "@/app/actions/auth";
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  isEditor,
+}: {
+  children: React.ReactNode;
+  isEditor: boolean;
+}) {
   const pathname = usePathname();
 
   // The unlock screen renders without app chrome.
@@ -32,19 +38,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SidebarNav />
 
         <div className="mt-auto space-y-1">
-          <Button asChild className="w-full" size="lg">
-            <Link href="/add">
-              <Plus className="size-5" />
-              Quick Log
-            </Link>
-          </Button>
+          {isEditor && (
+            <Button asChild className="w-full" size="lg">
+              <Link href="/add">
+                <Plus className="size-5" />
+                Quick Log
+              </Link>
+            </Button>
+          )}
           <form action={lock}>
             <button
               type="submit"
               className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
-              <LockKeyhole className="size-[18px]" />
-              Lock
+              <LogOut className="size-[18px]" />
+              Log out
             </button>
           </form>
         </div>
@@ -64,18 +72,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <form action={lock}>
               <button
                 type="submit"
-                aria-label="Lock app"
+                aria-label="Log out"
                 className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
-                <LockKeyhole className="size-[18px]" />
+                <LogOut className="size-[18px]" />
               </button>
             </form>
-            <Button asChild size="sm">
-              <Link href="/add">
-                <Plus className="size-4" />
-                Quick Log
-              </Link>
-            </Button>
+            {isEditor && (
+              <Button asChild size="sm">
+                <Link href="/add">
+                  <Plus className="size-4" />
+                  Quick Log
+                </Link>
+              </Button>
+            )}
           </div>
         </header>
 
