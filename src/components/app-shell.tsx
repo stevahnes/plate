@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Salad, Plus, LogOut } from "lucide-react";
 import { SidebarNav, MobileNav } from "@/components/nav";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { lock } from "@/app/actions/auth";
 
 export function AppShell({
@@ -46,6 +47,10 @@ export function AppShell({
               </Link>
             </Button>
           )}
+          <div className="flex items-center justify-between gap-2 px-1 py-1">
+            <span className="text-xs font-medium text-muted-foreground">Theme</span>
+            <ThemeToggle />
+          </div>
           <form action={lock}>
             <button
               type="submit"
@@ -68,15 +73,18 @@ export function AppShell({
             </span>
             <span className="font-semibold">Plate</span>
           </Link>
-          <form action={lock}>
-            <button
-              type="submit"
-              aria-label="Log out"
-              className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <LogOut className="size-[18px]" />
-            </button>
-          </form>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <form action={lock}>
+              <button
+                type="submit"
+                aria-label="Log out"
+                className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <LogOut className="size-[18px]" />
+              </button>
+            </form>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 lg:px-8 lg:pb-10 lg:pt-8">
