@@ -45,26 +45,40 @@ export interface MealLog {
   location: string;
 }
 
-/** Active goal configuration (mirrors the `Goals` sheet columns). */
+export type MacroKey = "calories" | "protein_g" | "carbs_g" | "fats_g" | "cholesterol_mg";
+
+/**
+ * A goal range for a single macro. Either bound is optional — `0` means
+ * "no limit on that side":
+ *  - `min` is the floor ("eat at least this much", e.g. protein)
+ *  - `max` is the ceiling ("stay under this", e.g. cholesterol)
+ *  - both set describes an acceptable band (e.g. calories)
+ */
+export interface GoalRange {
+  min: number;
+  max: number;
+}
+
+export const EMPTY_RANGE: GoalRange = { min: 0, max: 0 };
+
+/** Active goal configuration — a floor/ceiling range per macro. */
 export interface Goals {
   timestamp: string;
-  target_calories: number;
-  target_protein_g: number;
-  target_carbs_g: number;
-  target_fats_g: number;
-  target_cholesterol_mg: number;
+  calories: GoalRange;
+  protein_g: GoalRange;
+  carbs_g: GoalRange;
+  fats_g: GoalRange;
+  cholesterol_mg: GoalRange;
 }
 
 export const DEFAULT_GOALS: Goals = {
   timestamp: new Date(0).toISOString(),
-  target_calories: 2000,
-  target_protein_g: 140,
-  target_carbs_g: 220,
-  target_fats_g: 65,
-  target_cholesterol_mg: 300,
+  calories: { min: 1800, max: 2200 },
+  protein_g: { min: 140, max: 0 },
+  carbs_g: { min: 0, max: 250 },
+  fats_g: { min: 0, max: 70 },
+  cholesterol_mg: { min: 0, max: 300 },
 };
-
-export type MacroKey = "calories" | "protein_g" | "carbs_g" | "fats_g" | "cholesterol_mg";
 
 export interface MacroTotals {
   calories: number;
