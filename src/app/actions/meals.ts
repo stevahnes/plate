@@ -35,12 +35,29 @@ export interface AnalyzeResult {
 }
 
 /**
+ * A single base64 image, wrapped in an object on purpose.
+ *
+ * Server Actions decode their arguments through React Flight, which sums the
+ * character length of any string held *directly* in an array against a fixed
+ * ~1,000,000 safety limit ("Maximum array nesting exceeded"). Large base64
+ * photos in a plain `string[]` blow past that. Strings held as object
+ * properties are exempt, so each image rides inside `{ data }`.
+ */
+export interface ImageInput {
+  data: string;
+}
+
+function toBase64List(images?: ImageInput[] | null): string[] {
+  return images?.map((i) => i?.data).filter(Boolean) ?? [];
+}
+
+/**
  * Uses the configured OpenAI vision model + generateObject to estimate the
  * nutritional profile of a meal from one or more images and/or free-text notes.
  * Multiple images (e.g. different angles) improve accuracy.
  */
 export async function analyzeMealImage(
-  base64Images: string[],
+  imageInputs: ImageInput[],
   userNotes?: string,
 ): Promise<AnalyzeResult> {
   if (!isAIConfigured()) {
@@ -51,7 +68,7 @@ export async function analyzeMealImage(
     };
   }
 
-  const images = base64Images?.filter(Boolean) ?? [];
+  const images = toBase64List(imageInputs);
   if (images.length === 0 && !userNotes?.trim()) {
     return { ok: false, error: "Provide a photo or a description to analyze." };
   }
@@ -136,7 +153,7 @@ export async function refineMealAnalysis(args: {
   current: MealAnalysis;
   message: string;
   userNotes?: string;
-  base64Images?: string[] | null;
+  base64Images?: ImageInput[] | null;
   history?: RefineTurn[];
 }): Promise<RefineResult> {
   const { current, message, userNotes, base64Images, history } = args;
@@ -152,7 +169,7 @@ export async function refineMealAnalysis(args: {
     return { ok: false, error: "Type a question or challenge for the AI." };
   }
 
-  const images = base64Images?.filter(Boolean) ?? [];
+  const images = toBase64List(base64Images);
 
   const content: Array<
     { type: "text"; text: string } | { type: "image"; image: string }
