@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import type { MealType } from "@/lib/types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -34,7 +35,9 @@ export function toDateTimeLocalValue(date: Date = new Date()): string {
   );
 }
 
-export function mealTypeForHour(hour: number): "Breakfast" | "Lunch" | "Dinner" | "Snack" {
+// Drinks/beverages aren't time-based, so they're never inferred here — they
+// come from the AI estimate or a manual pick instead.
+export function mealTypeForHour(hour: number): MealType {
   if (hour >= 5 && hour < 11) return "Breakfast";
   if (hour >= 11 && hour < 15) return "Lunch";
   if (hour >= 17 && hour < 22) return "Dinner";
