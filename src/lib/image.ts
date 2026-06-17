@@ -1,12 +1,16 @@
 /**
  * Reads an image File, downscales it on a canvas, and returns a JPEG data URL.
- * Keeping the longest edge modest dramatically shrinks the base64 payload sent
- * to the AI model without hurting recognition quality.
+ *
+ * The longest edge is kept high enough that printed text — nutrition labels,
+ * ingredient lists, brand names — stays legible for the vision model, which is
+ * essential for accurate estimates of packaged products. This is deliberately
+ * larger than a "looks fine to a human" thumbnail at the cost of a bigger
+ * upload payload and more input tokens.
  */
 export async function fileToResizedDataUrl(
   file: File,
-  maxEdge = 1024,
-  quality = 0.8
+  maxEdge = 1600,
+  quality = 0.88
 ): Promise<string> {
   const dataUrl = await readAsDataUrl(file);
   const img = await loadImage(dataUrl);

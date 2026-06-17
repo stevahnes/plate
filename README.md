@@ -58,7 +58,8 @@ APP_PASSCODE=1234
 
 # OpenAI (Vercel AI SDK)
 OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-5.4-mini          # latest vision mini; use gpt-5.5 for flagship
+OPENAI_MODEL=gpt-5.5               # flagship vision; use gpt-5.4-mini to go cheaper
+OPENAI_REASONING_EFFORT=medium    # minimal | low | medium | high | xhigh
 
 # Google Sheets
 GOOGLE_SHEET_ID=...                # the id in the spreadsheet URL
@@ -127,7 +128,8 @@ This endpoint is disabled when `NODE_ENV=production`.
 - **`/api/suggest`** — a Route Handler that uses `generateText` to suggest a quick meal
   based on your remaining calories/protein, the time of day, and an optional location.
 
-The model id is centralized in `src/lib/ai.ts` and configurable via `OPENAI_MODEL`.
+The model id and reasoning effort are centralized in `src/lib/ai.ts` and configurable via
+`OPENAI_MODEL` and `OPENAI_REASONING_EFFORT`.
 
 ---
 
