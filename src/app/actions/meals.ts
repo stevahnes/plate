@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { generateObject } from "ai";
-import { mealModel, isAIConfigured } from "@/lib/ai";
+import { mealModel, mealProviderOptions, isAIConfigured } from "@/lib/ai";
 import { appendLog, deleteLog } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
@@ -77,15 +77,26 @@ export async function analyzeMealImage(
     const { object } = await generateObject({
       model: mealModel,
       schema: mealSchema,
+      providerOptions: mealProviderOptions,
       messages: [
         {
           role: "system",
           content:
             "You are an expert nutritionist. Analyze the provided image(s) of food or a menu. " +
             "When multiple images are given, they depict the same meal from different angles — " +
-            "treat them as one meal and produce a single combined estimate. " +
-            "Estimate the nutritional content based on standard serving sizes, factoring in user notes. " +
-            "Return exact numbers. If only notes are provided with no image, estimate from the notes.",
+            "treat them as one meal and produce a single combined estimate.\n\n" +
+            "FIRST, before estimating, carefully scan every image for printed text: nutrition " +
+            "facts panels, ingredient lists, serving sizes, net weight, and brand or product " +
+            "names on packaging, wrappers, cups, or menus. Read that text and prefer the printed " +
+            "values over eyeballing the portion. If a nutrition label is visible, derive the " +
+            "numbers from it (scaled to how much is actually shown/consumed), not from a generic guess.\n\n" +
+            "If a specific branded or named product is identified — from the label OR the user's " +
+            "notes — base the estimate on that product's known nutrition facts rather than a generic " +
+            "approximation. Account for the visible quantity (number of servings, fraction eaten).\n\n" +
+            "Estimate using standard serving sizes only when no label or specific product is available, " +
+            "factoring in user notes. Return exact numbers. In `description`, briefly note key " +
+            "assumptions (e.g. \"per label, 1 serving = 30g; ~2 servings shown\"). If only notes are " +
+            "provided with no image, estimate from the notes.",
         },
         { role: "user", content },
       ],
@@ -164,16 +175,19 @@ export async function refineMealAnalysis(args: {
     const { object } = await generateObject({
       model: mealModel,
       schema: mealRefinementSchema,
+      providerOptions: mealProviderOptions,
       messages: [
         {
           role: "system",
           content:
             "You are an expert nutritionist reviewing a meal estimate you previously produced. " +
             "The user may challenge your numbers, push back, or ask for more detail or clarification. " +
-            "Carefully re-evaluate. If a change is warranted, adjust the numbers; if your estimate is " +
-            "sound, keep it and explain why. Always return the COMPLETE updated estimate (all fields), " +
-            "and put a concise, friendly 1-3 sentence response in `reply` that directly addresses the " +
-            "user's message. Base estimates on standard serving sizes.",
+            "Carefully re-evaluate. Re-examine any images for nutrition labels, packaging text, and " +
+            "brand/product names, and prefer printed label values or a named product's known nutrition " +
+            "facts over generic serving-size guesses. If a change is warranted, adjust the numbers; if " +
+            "your estimate is sound, keep it and explain why. Always return the COMPLETE updated estimate " +
+            "(all fields), and put a concise, friendly 1-3 sentence response in `reply` that directly " +
+            "addresses the user's message.",
         },
         ...(history ?? []).map((t) => ({ role: t.role, content: t.text })),
         { role: "user" as const, content },
