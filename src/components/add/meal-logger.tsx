@@ -92,7 +92,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
     setPhase("analyzing");
     setChat([]);
     startTransition(async () => {
-      const res = await analyzeMealImage(images, notes);
+      const res = await analyzeMealImage(images.map((data) => ({ data })), notes);
       if (res.ok && res.data) {
         // Drinks aren't time-based, so honor that AI call; otherwise let the
         // meal type follow the logged time until the user overrides it.
@@ -134,7 +134,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
         },
         message,
         userNotes: notes,
-        base64Images: images,
+        base64Images: images.map((data) => ({ data })),
         history: historySnapshot,
       });
       if (res.ok && res.data) {
