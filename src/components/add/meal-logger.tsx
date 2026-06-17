@@ -30,7 +30,7 @@ import { Markdown } from "@/components/markdown";
 import { MACROS } from "@/lib/macros";
 import { MEAL_TYPES, type MealAnalysis, type MealType } from "@/lib/types";
 import { fileToResizedDataUrl } from "@/lib/image";
-import { cn, toDateTimeLocalValue } from "@/lib/utils";
+import { cn, mealTypeForHour, toDateTimeLocalValue } from "@/lib/utils";
 
 type Phase = "input" | "analyzing" | "confirm";
 
@@ -54,6 +54,9 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   const [pending, startTransition] = useTransition();
   // Captured the moment the page opens; user can override before saving.
   const [loggedAt, setLoggedAt] = useState(() => toDateTimeLocalValue(new Date()));
+  // Whether the user has explicitly chosen a meal type. Until they do, the meal
+  // type auto-follows the logged time (Breakfast/Lunch/Dinner/Snack).
+  const [mealTypeManual, setMealTypeManual] = useState(false);
   // "Challenge the AI" review conversation.
   const [challenge, setChallenge] = useState("");
   const [chat, setChat] = useState<RefineTurn[]>([]);
@@ -91,7 +94,17 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
     startTransition(async () => {
       const res = await analyzeMealImage(images, notes);
       if (res.ok && res.data) {
-        setDraft({ ...res.data, location });
+        // Drinks aren't time-based, so honor that AI call; otherwise let the
+        // meal type follow the logged time until the user overrides it.
+        const aiDrinks = res.data.meal_type === "Drinks";
+        setMealTypeManual(aiDrinks);
+        setDraft({
+          ...res.data,
+          meal_type: aiDrinks
+            ? "Drinks"
+            : mealTypeForHour(hourFromLocal(loggedAt) ?? new Date().getHours()),
+          location,
+        });
         setPhase("confirm");
       } else {
         setError(res.error ?? "Analysis failed.");
@@ -168,6 +181,15 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
     setError(null);
     setChat([]);
     setChallenge("");
+    setMealTypeManual(false);
+  }
+
+  // Keep the meal type in step with the logged time until the user picks one.
+  function handleLoggedAtChange(value: string) {
+    setLoggedAt(value);
+    if (mealTypeManual || !value) return;
+    const hour = hourFromLocal(value);
+    if (hour !== null) updateDraft("meal_type", mealTypeForHour(hour));
   }
 
   function updateDraft<K extends keyof Draft>(key: K, value: Draft[K]) {
@@ -220,7 +242,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
             required
             value={loggedAt}
             max={toDateTimeLocalValue(new Date())}
-            onChange={(e) => setLoggedAt(e.target.value)}
+            onChange={(e) => handleLoggedAtChange(e.target.value)}
           />
           <p className="text-xs text-muted-foreground">
             Defaults to now — adjust it if you&apos;re logging this meal late.
@@ -233,7 +255,10 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
             <Select
               id="meal_type"
               value={draft.meal_type}
-              onChange={(e) => updateDraft("meal_type", e.target.value as MealType)}
+              onChange={(e) => {
+                setMealTypeManual(true);
+                updateDraft("meal_type", e.target.value as MealType);
+              }}
             >
               {MEAL_TYPES.map((t) => (
                 <option key={t} value={t}>
@@ -504,6 +529,12 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
       </Button>
     </div>
   );
+}
+
+/** Local hour (0–23) from a `datetime-local` value, or null if unparseable. */
+function hourFromLocal(value: string): number | null {
+  const hour = new Date(value).getHours();
+  return Number.isNaN(hour) ? null : hour;
 }
 
 function PhotoButton({
