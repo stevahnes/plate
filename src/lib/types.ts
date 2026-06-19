@@ -80,6 +80,27 @@ export const DEFAULT_GOALS: Goals = {
   cholesterol_mg: { min: 0, max: 300 },
 };
 
+/**
+ * One AI call's token usage, persisted to the `Usage` sheet so cost history
+ * survives (Vercel Hobby keeps runtime logs only briefly). `cost_usd` is 0 when
+ * no pricing env vars are configured.
+ */
+export interface UsageRecord {
+  timestamp: string;
+  date: string;
+  /** Which action ran, e.g. "analyzeMealImage" or "refineMealAnalysis". */
+  action: string;
+  model: string;
+  reasoning_effort: string;
+  images: number;
+  input_tokens: number;
+  cached_input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+}
+
 export interface MacroTotals {
   calories: number;
   protein_g: number;
