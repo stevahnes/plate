@@ -155,8 +155,14 @@ export async function refineMealAnalysis(args: {
   userNotes?: string;
   base64Images?: ImageInput[] | null;
   history?: RefineTurn[];
+  /**
+   * "review" (default): re-evaluate an estimate, leaning on any images.
+   * "modify": apply a described change (ingredient swap / portion) to a known
+   * meal with no photo — used by the frequent-meal "tweak" flow.
+   */
+  mode?: "review" | "modify";
 }): Promise<RefineResult> {
-  const { current, message, userNotes, base64Images, history } = args;
+  const { current, message, userNotes, base64Images, history, mode = "review" } = args;
 
   if (!isAIConfigured()) {
     return {
@@ -188,24 +194,32 @@ export async function refineMealAnalysis(args: {
     content.push({ type: "image", image });
   }
 
+  const systemPrompt =
+    mode === "modify"
+      ? "You are an expert nutritionist updating a KNOWN meal that the user logs regularly. " +
+        "You are given its current description and macros. The user describes a small change — " +
+        "an ingredient swap, an added or removed item, or a portion change. Apply ONLY that delta: " +
+        "keep all unchanged components exactly as they are, adjust just the affected macros accordingly, " +
+        "and update the description to reflect the change. There is usually no image; rely on the " +
+        "provided description, the current macros, and standard nutrition values for the swapped items. " +
+        "Always return the COMPLETE updated estimate (all fields), and put a concise, friendly 1-3 " +
+        "sentence note in `reply` describing exactly what you changed."
+      : "You are an expert nutritionist reviewing a meal estimate you previously produced. " +
+        "The user may challenge your numbers, push back, or ask for more detail or clarification. " +
+        "Carefully re-evaluate. Re-examine any images for nutrition labels, packaging text, and " +
+        "brand/product names, and prefer printed label values or a named product's known nutrition " +
+        "facts over generic serving-size guesses. If a change is warranted, adjust the numbers; if " +
+        "your estimate is sound, keep it and explain why. Always return the COMPLETE updated estimate " +
+        "(all fields), and put a concise, friendly 1-3 sentence response in `reply` that directly " +
+        "addresses the user's message.";
+
   try {
     const { object } = await generateObject({
       model: mealModel,
       schema: mealRefinementSchema,
       providerOptions: mealProviderOptions,
       messages: [
-        {
-          role: "system",
-          content:
-            "You are an expert nutritionist reviewing a meal estimate you previously produced. " +
-            "The user may challenge your numbers, push back, or ask for more detail or clarification. " +
-            "Carefully re-evaluate. Re-examine any images for nutrition labels, packaging text, and " +
-            "brand/product names, and prefer printed label values or a named product's known nutrition " +
-            "facts over generic serving-size guesses. If a change is warranted, adjust the numbers; if " +
-            "your estimate is sound, keep it and explain why. Always return the COMPLETE updated estimate " +
-            "(all fields), and put a concise, friendly 1-3 sentence response in `reply` that directly " +
-            "addresses the user's message.",
-        },
+        { role: "system", content: systemPrompt },
         ...(history ?? []).map((t) => ({ role: t.role, content: t.text })),
         { role: "user" as const, content },
       ],
