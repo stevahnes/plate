@@ -7,11 +7,13 @@ import {
   type MacroKey,
   type MealLog,
   type MealType,
+  type UsageRecord,
 } from "./types";
 import { MACROS, type GoalKind } from "./macros";
 
 const LOGS_SHEET = "Logs";
 const GOALS_SHEET = "Goals";
+const USAGE_SHEET = "Usage";
 
 /** Macro columns, in the canonical order they appear in the Goals sheet. */
 const GOAL_MACROS: MacroKey[] = [
@@ -43,6 +45,21 @@ const LOGS_HEADER = [
 const GOALS_HEADER = [
   "timestamp",
   ...GOAL_MACROS.flatMap((k) => [`${k}_min`, `${k}_max`]),
+];
+
+const USAGE_HEADER = [
+  "timestamp",
+  "date",
+  "action",
+  "model",
+  "reasoning_effort",
+  "images",
+  "input_tokens",
+  "cached_input_tokens",
+  "output_tokens",
+  "reasoning_tokens",
+  "total_tokens",
+  "cost_usd",
 ];
 
 /** True when the service account + spreadsheet env vars are present. */
@@ -103,7 +120,7 @@ export async function ensureSheets(): Promise<void> {
   );
 
   const requests: sheets_v4.Schema$Request[] = [];
-  for (const title of [LOGS_SHEET, GOALS_SHEET]) {
+  for (const title of [LOGS_SHEET, GOALS_SHEET, USAGE_SHEET]) {
     if (!existing.has(title)) {
       requests.push({ addSheet: { properties: { title } } });
     }
@@ -116,6 +133,7 @@ export async function ensureSheets(): Promise<void> {
   }
 
   await ensureHeader(sheets, LOGS_SHEET, LOGS_HEADER);
+  await ensureHeader(sheets, USAGE_SHEET, USAGE_HEADER);
   await ensureGoalsSchema(sheets);
 }
 
@@ -237,6 +255,63 @@ export async function deleteLog(id: string): Promise<boolean> {
     },
   });
   return true;
+}
+
+let usageTabReady = false;
+
+/**
+ * Creates the Usage tab + header if they're missing. Cached per instance so we
+ * only pay the metadata round-trip on the first append after a cold start.
+ */
+async function ensureUsageTab(sheets: sheets_v4.Sheets): Promise<void> {
+  if (usageTabReady) return;
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
+  const exists = (meta.data.sheets ?? []).some(
+    (s) => s.properties?.title === USAGE_SHEET,
+  );
+  if (!exists) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: sheetId(),
+      requestBody: { requests: [{ addSheet: { properties: { title: USAGE_SHEET } } }] },
+    });
+  }
+  await ensureHeader(sheets, USAGE_SHEET, USAGE_HEADER);
+  usageTabReady = true;
+}
+
+/**
+ * Appends one AI-call usage row to the `Usage` tab. No-ops when Sheets is not
+ * configured. Callers should treat failures as non-fatal (usage logging must
+ * never break a meal save).
+ */
+export async function appendUsage(record: UsageRecord): Promise<void> {
+  if (!isSheetsConfigured()) return;
+  const sheets = getClient();
+  await ensureUsageTab(sheets);
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: sheetId(),
+    range: `${USAGE_SHEET}!A:L`,
+    valueInputOption: "RAW",
+    insertDataOption: "INSERT_ROWS",
+    requestBody: {
+      values: [
+        [
+          record.timestamp,
+          record.date,
+          record.action,
+          record.model,
+          record.reasoning_effort,
+          record.images,
+          record.input_tokens,
+          record.cached_input_tokens,
+          record.output_tokens,
+          record.reasoning_tokens,
+          record.total_tokens,
+          record.cost_usd,
+        ],
+      ],
+    },
+  });
 }
 
 /** Maps a header row to a name → column-index lookup. */
