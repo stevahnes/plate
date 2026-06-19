@@ -1,4 +1,15 @@
 /**
+ * Longest-edge cap (in px) for uploaded photos, tunable without a code change
+ * via `NEXT_PUBLIC_IMAGE_MAX_EDGE`. Bigger keeps nutrition labels/fine print
+ * legible for the vision model but costs more input tokens; smaller is cheaper.
+ * Falls back to 1600 when the env var is unset or not a valid positive number.
+ */
+const DEFAULT_MAX_EDGE = (() => {
+  const n = Number(process.env.NEXT_PUBLIC_IMAGE_MAX_EDGE);
+  return Number.isFinite(n) && n > 0 ? n : 1600;
+})();
+
+/**
  * Reads an image File, downscales it on a canvas, and returns a JPEG data URL.
  *
  * The longest edge is kept high enough that printed text — nutrition labels,
@@ -9,7 +20,7 @@
  */
 export async function fileToResizedDataUrl(
   file: File,
-  maxEdge = 1600,
+  maxEdge = DEFAULT_MAX_EDGE,
   quality = 0.88
 ): Promise<string> {
   const dataUrl = await readAsDataUrl(file);
