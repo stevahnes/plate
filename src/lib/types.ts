@@ -45,6 +45,39 @@ export interface MealLog {
   location: string;
 }
 
+/**
+ * Tuning for the "frequently consumed" feature. Kept here next to MEAL_TYPES so
+ * the thresholds live with the rest of the domain constants.
+ */
+export const FREQUENT_MIN_DAYS = 3; // distinct days within the window to qualify as frequent
+export const FREQUENT_WINDOW_DAYS = 30; // rolling window used for the frequency count
+export const FREQUENT_JACCARD = 0.8; // token-overlap to treat two logs as the same meal
+export const FREQUENT_MEDIAN_N = 5; // most-recent occurrences averaged (median) for canonical macros
+export const RECENT_LIMIT = 10; // distinct recent meals always offered for quick re-logging
+
+/**
+ * A reusable meal offered in the logger so a repeat meal can be re-logged
+ * without an AI vision call. Either explicitly pinned by the user or
+ * auto-detected from log history.
+ */
+export interface FrequentMeal {
+  id: string;
+  /** Optional user-given label for a pinned meal (e.g. "My usual breakfast"). */
+  name?: string;
+  meal_type: MealType;
+  description: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fats_g: number;
+  cholesterol_mg: number;
+  source: "pinned" | "auto";
+  /** Distinct days logged within the window (auto); 0 for pinned. */
+  occurrences: number;
+  /** ISO timestamp of the most recent occurrence (auto) or pin time (pinned). */
+  lastUsed: string;
+}
+
 export type MacroKey = "calories" | "protein_g" | "carbs_g" | "fats_g" | "cholesterol_mg";
 
 /**
