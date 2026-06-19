@@ -5,6 +5,7 @@ import { ChevronLeft, Utensils } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MealLogger } from "@/components/add/meal-logger";
 import { isAIConfigured } from "@/lib/ai";
+import { getFrequentMeals } from "@/app/actions/frequents";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,8 @@ export default async function AddPage() {
     const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
     if (role !== "edit") redirect("/");
   }
+
+  const { frequent, recent } = await getFrequentMeals();
 
   return (
     <div className="mx-auto max-w-xl space-y-5">
@@ -42,7 +45,11 @@ export default async function AddPage() {
           <CardTitle className="text-base">New entry</CardTitle>
         </CardHeader>
         <CardContent>
-          <MealLogger aiEnabled={isAIConfigured()} />
+          <MealLogger
+            aiEnabled={isAIConfigured()}
+            frequent={frequent}
+            recent={recent}
+          />
         </CardContent>
       </Card>
     </div>
