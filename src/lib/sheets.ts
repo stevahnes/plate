@@ -2,6 +2,7 @@ import "server-only";
 import { google, sheets_v4 } from "googleapis";
 import {
   DEFAULT_GOALS,
+  type FrequentMeal,
   type GoalRange,
   type Goals,
   type MacroKey,
@@ -12,6 +13,7 @@ import { MACROS, type GoalKind } from "./macros";
 
 const LOGS_SHEET = "Logs";
 const GOALS_SHEET = "Goals";
+const FREQUENTS_SHEET = "Frequents";
 
 /** Macro columns, in the canonical order they appear in the Goals sheet. */
 const GOAL_MACROS: MacroKey[] = [
@@ -43,6 +45,19 @@ const LOGS_HEADER = [
 const GOALS_HEADER = [
   "timestamp",
   ...GOAL_MACROS.flatMap((k) => [`${k}_min`, `${k}_max`]),
+];
+
+const FREQUENTS_HEADER = [
+  "id",
+  "name",
+  "meal_type",
+  "description",
+  "calories",
+  "protein_g",
+  "carbs_g",
+  "fats_g",
+  "cholesterol_mg",
+  "created_at",
 ];
 
 /** True when the service account + spreadsheet env vars are present. */
@@ -103,7 +118,7 @@ export async function ensureSheets(): Promise<void> {
   );
 
   const requests: sheets_v4.Schema$Request[] = [];
-  for (const title of [LOGS_SHEET, GOALS_SHEET]) {
+  for (const title of [LOGS_SHEET, GOALS_SHEET, FREQUENTS_SHEET]) {
     if (!existing.has(title)) {
       requests.push({ addSheet: { properties: { title } } });
     }
@@ -116,6 +131,7 @@ export async function ensureSheets(): Promise<void> {
   }
 
   await ensureHeader(sheets, LOGS_SHEET, LOGS_HEADER);
+  await ensureHeader(sheets, FREQUENTS_SHEET, FREQUENTS_HEADER);
   await ensureGoalsSchema(sheets);
 }
 
@@ -199,21 +215,21 @@ export async function appendLog(log: MealLog): Promise<void> {
   });
 }
 
-/** Deletes a log by id (clears its row). Returns true if found. */
-export async function deleteLog(id: string): Promise<boolean> {
+/** Deletes the first row in `sheet` whose column A matches `id`. */
+async function deleteRowById(sheet: string, id: string): Promise<boolean> {
   const sheets = getClient();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId(),
-    range: `${LOGS_SHEET}!A2:A`,
+    range: `${sheet}!A2:A`,
   });
   const ids = res.data.values ?? [];
   const idx = ids.findIndex((r) => String(r[0]) === id);
   if (idx === -1) return false;
 
-  // Resolve the numeric sheetId for the Logs tab.
+  // Resolve the numeric sheetId for the target tab.
   const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
   const tab = (meta.data.sheets ?? []).find(
-    (s) => s.properties?.title === LOGS_SHEET,
+    (s) => s.properties?.title === sheet,
   );
   const gid = tab?.properties?.sheetId;
   if (gid == null) return false;
@@ -237,6 +253,70 @@ export async function deleteLog(id: string): Promise<boolean> {
     },
   });
   return true;
+}
+
+/** Deletes a log by id. Returns true if found. */
+export async function deleteLog(id: string): Promise<boolean> {
+  return deleteRowById(LOGS_SHEET, id);
+}
+
+/** Reads explicitly pinned frequent meals. Returns [] when Sheets is unset. */
+export async function getFrequents(): Promise<FrequentMeal[]> {
+  if (!isSheetsConfigured()) return [];
+  const sheets = getClient();
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId(),
+    range: `${FREQUENTS_SHEET}!A2:J`,
+  });
+  const rows = res.data.values ?? [];
+  return rows
+    .filter((r) => r[0])
+    .map((r) => ({
+      id: String(r[0] ?? ""),
+      name: String(r[1] ?? "") || undefined,
+      meal_type: (r[2] as MealType) ?? "Snack",
+      description: String(r[3] ?? ""),
+      calories: num(r[4]),
+      protein_g: num(r[5]),
+      carbs_g: num(r[6]),
+      fats_g: num(r[7]),
+      cholesterol_mg: num(r[8]),
+      source: "pinned" as const,
+      occurrences: 0,
+      lastUsed: String(r[9] ?? ""),
+    }));
+}
+
+/** Appends a pinned frequent meal row. `lastUsed` is stored as `created_at`. */
+export async function addFrequent(meal: FrequentMeal): Promise<void> {
+  const sheets = getClient();
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: sheetId(),
+    range: `${FREQUENTS_SHEET}!A:J`,
+    valueInputOption: "RAW",
+    insertDataOption: "INSERT_ROWS",
+    requestBody: {
+      values: [
+        [
+          meal.id,
+          meal.name ?? "",
+          meal.meal_type,
+          meal.description,
+          meal.calories,
+          meal.protein_g,
+          meal.carbs_g,
+          meal.fats_g,
+          meal.cholesterol_mg,
+          meal.lastUsed || new Date().toISOString(),
+        ],
+      ],
+    },
+  });
+}
+
+/** Removes a pinned frequent meal by id. Returns true if found. */
+export async function removeFrequent(id: string): Promise<boolean> {
+  return deleteRowById(FREQUENTS_SHEET, id);
 }
 
 /** Maps a header row to a name → column-index lookup. */
