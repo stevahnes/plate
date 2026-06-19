@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { generateObject } from "ai";
-import { mealModel, mealProviderOptions, isAIConfigured } from "@/lib/ai";
+import { mealModel, mealProviderOptions, isAIConfigured, recordModelUsage } from "@/lib/ai";
 import { appendLog, deleteLog } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
@@ -91,7 +91,7 @@ export async function analyzeMealImage(
   }
 
   try {
-    const { object } = await generateObject({
+    const { object, usage } = await generateObject({
       model: mealModel,
       schema: mealSchema,
       providerOptions: mealProviderOptions,
@@ -119,6 +119,7 @@ export async function analyzeMealImage(
       ],
     });
 
+    await recordModelUsage("analyzeMealImage", images.length, usage);
     return { ok: true, data: object };
   } catch (err) {
     console.error("analyzeMealImage failed", err);
@@ -189,7 +190,7 @@ export async function refineMealAnalysis(args: {
   }
 
   try {
-    const { object } = await generateObject({
+    const { object, usage } = await generateObject({
       model: mealModel,
       schema: mealRefinementSchema,
       providerOptions: mealProviderOptions,
@@ -211,6 +212,7 @@ export async function refineMealAnalysis(args: {
       ],
     });
 
+    await recordModelUsage("refineMealAnalysis", images.length, usage);
     return { ok: true, data: object };
   } catch (err) {
     console.error("refineMealAnalysis failed", err);
