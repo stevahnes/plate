@@ -10,6 +10,8 @@ import {
   MessageCircle,
   Send,
   Sparkles,
+  Star,
+  Wand2,
   X,
   Check,
   RotateCcw,
@@ -26,11 +28,17 @@ import {
   saveLog,
   type RefineTurn,
 } from "@/app/actions/meals";
+import { pinFrequent } from "@/app/actions/frequents";
 import { Markdown } from "@/components/markdown";
 import { MACROS } from "@/lib/macros";
-import { MEAL_TYPES, type MealAnalysis, type MealType } from "@/lib/types";
+import {
+  MEAL_TYPES,
+  type FrequentMeal,
+  type MealAnalysis,
+  type MealType,
+} from "@/lib/types";
 import { fileToResizedDataUrl } from "@/lib/image";
-import { cn, mealTypeForHour, toDateTimeLocalValue } from "@/lib/utils";
+import { cn, formatNumber, mealTypeForHour, toDateTimeLocalValue } from "@/lib/utils";
 
 type Phase = "input" | "analyzing" | "confirm";
 
@@ -40,7 +48,15 @@ interface Draft extends MealAnalysis {
 
 const MAX_IMAGES = 5;
 
-export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
+export function MealLogger({
+  aiEnabled,
+  frequent = [],
+  recent = [],
+}: {
+  aiEnabled: boolean;
+  frequent?: FrequentMeal[];
+  recent?: FrequentMeal[];
+}) {
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -61,6 +77,14 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   const [challenge, setChallenge] = useState("");
   const [chat, setChat] = useState<RefineTurn[]>([]);
   const [refining, startRefine] = useTransition();
+  // Frequent-meal "tweak" input (which card is open + its text).
+  const [tweakingId, setTweakingId] = useState<string | null>(null);
+  const [tweakText, setTweakText] = useState("");
+  // "Pin as frequent" controls on the confirm screen.
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pinName, setPinName] = useState("");
+  const [pinned, setPinned] = useState(false);
+  const [pinning, startPin] = useTransition();
 
   async function handleFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
@@ -113,6 +137,177 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
     });
   }
 
+  // Builds a draft from a saved meal. Meal type follows the logged time (unless
+  // it's a drink), matching the behavior after an AI analysis.
+  function frequentToDraft(meal: FrequentMeal): Draft {
+    const isDrinks = meal.meal_type === "Drinks";
+    return {
+      meal_type: isDrinks
+        ? "Drinks"
+        : mealTypeForHour(hourFromLocal(loggedAt) ?? new Date().getHours()),
+      description: meal.description,
+      calories: meal.calories,
+      protein_g: meal.protein_g,
+      carbs_g: meal.carbs_g,
+      fats_g: meal.fats_g,
+      cholesterol_mg: meal.cholesterol_mg,
+      location: "",
+    };
+  }
+
+  // Re-log a known meal with no AI call: prefill the draft and jump to confirm.
+  function pickFrequent(meal: FrequentMeal) {
+    setError(null);
+    setImages([]);
+    setChat([]);
+    setTweakingId(null);
+    setTweakText("");
+    setMealTypeManual(meal.meal_type === "Drinks");
+    setDraft(frequentToDraft(meal));
+    setPhase("confirm");
+  }
+
+  // Re-log a known meal with a described change — a cheap text-only AI call
+  // (no photo) via the refine pipeline in "modify" mode.
+  function applyTweak(meal: FrequentMeal) {
+    if (!aiEnabled) return;
+    const message = tweakText.trim();
+    if (!message) return;
+    setError(null);
+    const base = frequentToDraft(meal);
+    setImages([]);
+    setTweakingId(null);
+    setTweakText("");
+    setPhase("analyzing");
+    startTransition(async () => {
+      const res = await refineMealAnalysis({
+        current: {
+          meal_type: meal.meal_type,
+          description: meal.description,
+          calories: meal.calories,
+          protein_g: meal.protein_g,
+          carbs_g: meal.carbs_g,
+          fats_g: meal.fats_g,
+          cholesterol_mg: meal.cholesterol_mg,
+        },
+        message,
+        mode: "modify",
+        base64Images: [],
+        history: [],
+      });
+      if (res.ok && res.data) {
+        const { reply, ...estimate } = res.data;
+        const drinks = estimate.meal_type === "Drinks" || meal.meal_type === "Drinks";
+        setMealTypeManual(drinks);
+        setDraft({ ...base, ...estimate, meal_type: drinks ? "Drinks" : base.meal_type });
+        setChat([
+          { role: "user", text: message },
+          { role: "assistant", text: reply },
+        ]);
+      } else {
+        setDraft(base);
+        setError(res.error ?? "Couldn't apply that change.");
+      }
+      setPhase("confirm");
+    });
+  }
+
+  function toggleTweak(id: string) {
+    setError(null);
+    setTweakingId((current) => (current === id ? null : id));
+    setTweakText("");
+  }
+
+  function pin() {
+    if (!draft) return;
+    setError(null);
+    startPin(async () => {
+      const res = await pinFrequent({
+        name: pinName.trim() || undefined,
+        meal_type: draft.meal_type,
+        description: draft.description,
+        calories: draft.calories,
+        protein_g: draft.protein_g,
+        carbs_g: draft.carbs_g,
+        fats_g: draft.fats_g,
+        cholesterol_mg: draft.cholesterol_mg,
+      });
+      if (res.ok) {
+        setPinned(true);
+        setPinOpen(false);
+      } else {
+        setError(res.error ?? "Couldn't pin this meal.");
+      }
+    });
+  }
+
+  function renderFrequentCard(meal: FrequentMeal) {
+    const open = tweakingId === meal.id;
+    return (
+      <div key={meal.id} className="rounded-xl border p-3">
+        <button
+          type="button"
+          onClick={() => pickFrequent(meal)}
+          className="w-full text-left"
+        >
+          <p className="line-clamp-2 font-medium leading-snug">
+            {meal.name || meal.description}
+          </p>
+          {meal.name && (
+            <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+              {meal.description}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {formatNumber(meal.calories)} kcal · {formatNumber(meal.protein_g)}g protein
+            {meal.source === "auto" && meal.occurrences > 0
+              ? ` · ${meal.occurrences} days`
+              : ""}
+          </p>
+        </button>
+
+        {aiEnabled && (
+          <div className="mt-2">
+            {open ? (
+              <div className="flex items-center gap-2">
+                <Input
+                  value={tweakText}
+                  onChange={(e) => setTweakText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      applyTweak(meal);
+                    }
+                  }}
+                  placeholder="e.g. swap broccoli for cauliflower"
+                  autoFocus
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  onClick={() => applyTweak(meal)}
+                  disabled={!tweakText.trim()}
+                  aria-label="Apply change with AI"
+                >
+                  <Wand2 className="size-4" />
+                </Button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => toggleTweak(meal.id)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              >
+                <Wand2 className="size-3.5" />
+                Log with a tweak
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   function challengeAI() {
     if (!draft) return;
     const message = challenge.trim();
@@ -136,6 +331,8 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
         userNotes: notes,
         base64Images: images.map((data) => ({ data })),
         history: historySnapshot,
+        // No photo (e.g. a frequent-meal pick) → treat it as an edit/swap.
+        mode: images.length === 0 ? "modify" : "review",
       });
       if (res.ok && res.data) {
         const { reply, ...estimate } = res.data;
@@ -182,6 +379,11 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
     setChat([]);
     setChallenge("");
     setMealTypeManual(false);
+    setTweakingId(null);
+    setTweakText("");
+    setPinOpen(false);
+    setPinName("");
+    setPinned(false);
   }
 
   // Keep the meal type in step with the logged time until the user picks one.
@@ -305,15 +507,16 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
           ))}
         </div>
 
-        {/* Challenge / ask the AI before saving */}
+        {/* Adjust the meal with the AI before saving */}
+        {aiEnabled && (
         <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
           <div className="flex items-center gap-2 text-sm font-medium">
             <MessageCircle className="size-4 text-primary" />
-            Challenge or ask the AI
+            Adjust this meal
           </div>
           <p className="text-xs text-muted-foreground">
-            Not convinced by the numbers? Push back or ask for detail — the AI will
-            re-evaluate and update the estimate above.
+            Swap an ingredient, change a portion, or push back on the numbers — the AI
+            will re-estimate and update the values above. No photo needed.
           </p>
 
           {chat.length > 0 && (
@@ -359,7 +562,7 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
                   challengeAI();
                 }
               }}
-              placeholder="e.g. That seems high — it was a small portion"
+              placeholder="e.g. swap broccoli for cauliflower"
               disabled={refining || pending}
             />
             <Button
@@ -376,6 +579,46 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
               )}
             </Button>
           </div>
+        </div>
+        )}
+
+        {/* Pin this meal as a reusable frequent. */}
+        <div className="rounded-xl border bg-muted/30 p-4">
+          {pinned ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Check className="size-4 text-primary" />
+              Pinned — it&apos;ll show up under Frequently consumed next time.
+            </p>
+          ) : pinOpen ? (
+            <div className="space-y-2">
+              <Label htmlFor="pin_name" className="flex items-center gap-2 text-sm font-medium">
+                <Star className="size-4 text-primary" />
+                Pin as frequent
+              </Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="pin_name"
+                  value={pinName}
+                  onChange={(e) => setPinName(e.target.value)}
+                  placeholder="Optional name, e.g. My usual breakfast"
+                  disabled={pinning}
+                />
+                <Button type="button" onClick={pin} disabled={pinning} aria-label="Confirm pin">
+                  {pinning ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  Pin
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setPinOpen(true)}
+              className="flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <Star className="size-4 text-primary" />
+              Pin as frequent
+            </button>
+          )}
         </div>
 
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -406,6 +649,39 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   // input phase
   return (
     <div className="space-y-5">
+      {(frequent.length > 0 || recent.length > 0) && (
+        <div className="space-y-4">
+          {frequent.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+                <Star className="size-4 text-primary" />
+                Frequently consumed
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Re-log a regular meal instantly — no photo, no tokens. Tap to use, or
+                tweak an ingredient.
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {frequent.map((meal) => renderFrequentCard(meal))}
+              </div>
+            </section>
+          )}
+          {recent.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-semibold text-muted-foreground">Recent</h2>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {recent.map((meal) => renderFrequentCard(meal))}
+              </div>
+            </section>
+          )}
+          <div className="flex items-center gap-3 pt-1">
+            <div className="h-px flex-1 bg-border" />
+            <span className="text-xs text-muted-foreground">or log something new</span>
+            <div className="h-px flex-1 bg-border" />
+          </div>
+        </div>
+      )}
+
       {!aiEnabled && (
         <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
           AI analysis is disabled. Set{" "}
