@@ -15,9 +15,10 @@ and **Lucide** icons.
 | Route     | Description                                                                                                                         |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `/`       | Dashboard — calorie ring, macro progress bars, 7-day calorie sparkline vs. goal, and an AI meal suggestion widget.                  |
-| `/add`    | The AI logger — upload a photo + notes + location, get an AI estimate, edit, and confirm before saving.                             |
+| `/add`    | The AI logger — upload a photo + notes + location, get an AI estimate, edit, and confirm before saving. Or switch to the "Frequent" tab to pick a saved food, key in an amount, and skip the AI call entirely. |
 | `/log`    | Daily timeline grouped by meal type with a date picker and per-meal macro pills.                                                    |
 | `/goals`  | Set daily nutrition targets (appends a new row to the `Goals` sheet).                                                               |
+| `/foods`  | Manage the frequent-foods catalog — add a food manually, or check "save this as a frequent food" on the AI confirm screen after analyzing a photo. |
 | `/trends` | Recharts analytics — calorie line chart, stacked macro distribution, cholesterol area, and average metric cards (7 / 14 / 30 days). |
 
 The app **degrades gracefully**: without credentials it still renders with default goals and
@@ -101,6 +102,13 @@ id | timestamp | date | meal_type | description | calories | protein_g | carbs_g
 
 ```
 timestamp | target_calories | target_protein_g | target_carbs_g | target_fats_g | target_cholesterol_mg
+```
+
+**`SavedFoods`** — the frequent-foods catalog. Macros are per `serving_size` of `serving_unit`
+(e.g. per 100 of "g", or per 1 of "portion") — logging an amount scales them proportionally:
+
+```
+id | name | meal_type | location | serving_unit | serving_size | calories | protein_g | carbs_g | fats_g | cholesterol_mg | usage_count | last_used_at | created_at
 ```
 
 ---

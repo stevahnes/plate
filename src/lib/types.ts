@@ -48,6 +48,28 @@ export interface MealLog {
 export type MacroKey = "calories" | "protein_g" | "carbs_g" | "fats_g" | "cholesterol_mg";
 
 /**
+ * A saved/frequent food in the catalog. Macros are stored per `serving_size`
+ * of `serving_unit` (e.g. 100 of "g", or 1 of "wrap") — logging an amount in
+ * that same unit scales all five macros proportionally.
+ */
+export interface SavedFood {
+  id: string;
+  name: string;
+  meal_type: MealType;
+  location: string;
+  serving_unit: string;
+  serving_size: number;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fats_g: number;
+  cholesterol_mg: number;
+  usage_count: number;
+  last_used_at: string;
+  created_at: string;
+}
+
+/**
  * A goal range for a single macro. Either bound is optional — `0` means
  * "no limit on that side":
  *  - `min` is the floor ("eat at least this much", e.g. protein)

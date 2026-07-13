@@ -1,0 +1,112 @@
+import { cookies } from "next/headers";
+import Link from "next/link";
+import { ChevronLeft, Utensils } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfigBanner } from "@/components/config-banner";
+import { ErrorBanner } from "@/components/error-banner";
+import { MacroPills } from "@/components/macro-pills";
+import { DeleteFoodButton } from "@/components/foods/delete-food-button";
+import { SavedFoodForm } from "@/components/foods/saved-food-form";
+import { getSavedFoods, isSheetsConfigured } from "@/lib/sheets";
+import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
+import type { SavedFood } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+export default async function FoodsPage() {
+  const store = await cookies();
+  const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
+  const isEditor = role === null || role === "edit";
+
+  const configured = isSheetsConfigured();
+  let foods: SavedFood[] = [];
+  let error: string | null = null;
+  if (configured) {
+    try {
+      foods = await getSavedFoods();
+    } catch (err) {
+      error = err instanceof Error ? err.message : "Failed to read from Google Sheets.";
+    }
+  }
+  const sorted = [...foods].sort(
+    (a, b) => b.usage_count - a.usage_count || a.name.localeCompare(b.name),
+  );
+
+  return (
+    <div className="mx-auto max-w-xl space-y-5">
+      <Link
+        href="/add"
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ChevronLeft className="size-4" />
+        Back
+      </Link>
+
+      <ConfigBanner configured={configured} />
+      <ErrorBanner error={error} />
+
+      <header>
+        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+          <Utensils className="size-6 text-primary" />
+          Frequent foods
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Foods you can quick-add from the &quot;Frequent&quot; tab when logging a meal.
+        </p>
+      </header>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Saved foods</CardTitle>
+          <CardDescription>
+            {sorted.length > 0
+              ? `${sorted.length} saved`
+              : "None yet — add one below, or save one from the AI confirm screen next time you log a meal."}
+          </CardDescription>
+        </CardHeader>
+        {sorted.length > 0 && (
+          <CardContent className="space-y-2.5">
+            {sorted.map((food) => (
+              <FoodCard key={food.id} food={food} isEditor={isEditor} />
+            ))}
+          </CardContent>
+        )}
+      </Card>
+
+      {isEditor ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Add a food</CardTitle>
+            <CardDescription>
+              For a food you know the numbers for without photographing it.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SavedFoodForm />
+          </CardContent>
+        </Card>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          You have view-only access. Unlock with the edit passcode to add or remove foods.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function FoodCard({ food, isEditor }: { food: SavedFood; isEditor: boolean }) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+      <div className="min-w-0 space-y-1.5">
+        <p className="font-medium leading-snug">{food.name}</p>
+        <p className="text-xs text-muted-foreground">
+          {food.serving_size} {food.serving_unit}
+          {food.location ? ` · ${food.location}` : ""}
+          {food.usage_count > 0 ? ` · used ${food.usage_count}x` : ""}
+        </p>
+        <MacroPills log={food} />
+      </div>
+      {isEditor && <DeleteFoodButton id={food.id} />}
+    </div>
+  );
+}

@@ -1,5 +1,17 @@
-import { EMPTY_TOTALS, type MacroTotals, type MealLog } from "./types";
+import { EMPTY_TOTALS, type MacroTotals, type MealLog, type SavedFood } from "./types";
 import { toDateKey } from "./utils";
+
+/** Scales a saved food's per-serving macros to the given amount (same unit as `food.serving_unit`). */
+export function scaleFoodMacros(food: SavedFood, amount: number): MacroTotals {
+  const factor = food.serving_size > 0 ? amount / food.serving_size : 0;
+  return {
+    calories: food.calories * factor,
+    protein_g: food.protein_g * factor,
+    carbs_g: food.carbs_g * factor,
+    fats_g: food.fats_g * factor,
+    cholesterol_mg: food.cholesterol_mg * factor,
+  };
+}
 
 export function sumTotals(logs: MacroTotals[]): MacroTotals {
   return logs.reduce<MacroTotals>(

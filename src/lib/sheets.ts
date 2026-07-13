@@ -7,6 +7,7 @@ import {
   type MacroKey,
   type MealLog,
   type MealType,
+  type SavedFood,
   type UsageRecord,
 } from "./types";
 import { MACROS, type GoalKind } from "./macros";
@@ -14,6 +15,7 @@ import { MACROS, type GoalKind } from "./macros";
 const LOGS_SHEET = "Logs";
 const GOALS_SHEET = "Goals";
 const USAGE_SHEET = "Usage";
+const SAVED_FOODS_SHEET = "SavedFoods";
 
 /** Macro columns, in the canonical order they appear in the Goals sheet. */
 const GOAL_MACROS: MacroKey[] = [
@@ -60,6 +62,23 @@ const USAGE_HEADER = [
   "reasoning_tokens",
   "total_tokens",
   "cost_usd",
+];
+
+const SAVED_FOODS_HEADER = [
+  "id",
+  "name",
+  "meal_type",
+  "location",
+  "serving_unit",
+  "serving_size",
+  "calories",
+  "protein_g",
+  "carbs_g",
+  "fats_g",
+  "cholesterol_mg",
+  "usage_count",
+  "last_used_at",
+  "created_at",
 ];
 
 /** True when the service account + spreadsheet env vars are present. */
@@ -120,7 +139,7 @@ export async function ensureSheets(): Promise<void> {
   );
 
   const requests: sheets_v4.Schema$Request[] = [];
-  for (const title of [LOGS_SHEET, GOALS_SHEET, USAGE_SHEET]) {
+  for (const title of [LOGS_SHEET, GOALS_SHEET, USAGE_SHEET, SAVED_FOODS_SHEET]) {
     if (!existing.has(title)) {
       requests.push({ addSheet: { properties: { title } } });
     }
@@ -134,6 +153,7 @@ export async function ensureSheets(): Promise<void> {
 
   await ensureHeader(sheets, LOGS_SHEET, LOGS_HEADER);
   await ensureHeader(sheets, USAGE_SHEET, USAGE_HEADER);
+  await ensureHeader(sheets, SAVED_FOODS_SHEET, SAVED_FOODS_HEADER);
   await ensureGoalsSchema(sheets);
 }
 
@@ -255,6 +275,126 @@ export async function deleteLog(id: string): Promise<boolean> {
     },
   });
   return true;
+}
+
+/** Reads every saved food. Returns [] when Sheets is not configured. */
+export async function getSavedFoods(): Promise<SavedFood[]> {
+  if (!isSheetsConfigured()) return [];
+  const sheets = getClient();
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId(),
+    range: `${SAVED_FOODS_SHEET}!A2:N`,
+  });
+  const rows = res.data.values ?? [];
+  return rows
+    .filter((r) => r[0])
+    .map((r) => ({
+      id: String(r[0] ?? ""),
+      name: String(r[1] ?? ""),
+      meal_type: (r[2] as MealType) ?? "Snack",
+      location: String(r[3] ?? ""),
+      serving_unit: String(r[4] ?? ""),
+      serving_size: num(r[5]),
+      calories: num(r[6]),
+      protein_g: num(r[7]),
+      carbs_g: num(r[8]),
+      fats_g: num(r[9]),
+      cholesterol_mg: num(r[10]),
+      usage_count: num(r[11]),
+      last_used_at: String(r[12] ?? ""),
+      created_at: String(r[13] ?? ""),
+    }));
+}
+
+/** Appends a single saved-food row. */
+export async function appendSavedFood(food: SavedFood): Promise<void> {
+  const sheets = getClient();
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: sheetId(),
+    range: `${SAVED_FOODS_SHEET}!A:N`,
+    valueInputOption: "RAW",
+    insertDataOption: "INSERT_ROWS",
+    requestBody: {
+      values: [
+        [
+          food.id,
+          food.name,
+          food.meal_type,
+          food.location,
+          food.serving_unit,
+          food.serving_size,
+          food.calories,
+          food.protein_g,
+          food.carbs_g,
+          food.fats_g,
+          food.cholesterol_mg,
+          food.usage_count,
+          food.last_used_at,
+          food.created_at,
+        ],
+      ],
+    },
+  });
+}
+
+/** Deletes a saved food by id (clears its row). Returns true if found. */
+export async function deleteSavedFood(id: string): Promise<boolean> {
+  const sheets = getClient();
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId(),
+    range: `${SAVED_FOODS_SHEET}!A2:A`,
+  });
+  const ids = res.data.values ?? [];
+  const idx = ids.findIndex((r) => String(r[0]) === id);
+  if (idx === -1) return false;
+
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
+  const tab = (meta.data.sheets ?? []).find(
+    (s) => s.properties?.title === SAVED_FOODS_SHEET,
+  );
+  const gid = tab?.properties?.sheetId;
+  if (gid == null) return false;
+
+  const rowIndex = idx + 1;
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: sheetId(),
+    requestBody: {
+      requests: [
+        {
+          deleteDimension: {
+            range: {
+              sheetId: gid,
+              dimension: "ROWS",
+              startIndex: rowIndex,
+              endIndex: rowIndex + 1,
+            },
+          },
+        },
+      ],
+    },
+  });
+  return true;
+}
+
+/** Bumps a saved food's usage_count and last_used_at. No-ops if the food isn't found. */
+export async function touchSavedFoodUsage(id: string): Promise<void> {
+  const sheets = getClient();
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId(),
+    range: `${SAVED_FOODS_SHEET}!A2:L`,
+  });
+  const rows = res.data.values ?? [];
+  const idx = rows.findIndex((r) => String(r[0]) === id);
+  if (idx === -1) return;
+
+  const currentCount = num(rows[idx][11]);
+  const rowNumber = idx + 2; // header is row 1, data starts at row 2
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: sheetId(),
+    range: `${SAVED_FOODS_SHEET}!L${rowNumber}:M${rowNumber}`,
+    valueInputOption: "RAW",
+    requestBody: { values: [[currentCount + 1, new Date().toISOString()]] },
+  });
 }
 
 let usageTabReady = false;

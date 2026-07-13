@@ -1,13 +1,18 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
+  Bookmark,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   ImagePlus,
   Loader2,
   MapPin,
   MessageCircle,
+  Search,
   Send,
   Sparkles,
   X,
@@ -26,13 +31,16 @@ import {
   saveLog,
   type RefineTurn,
 } from "@/app/actions/meals";
+import { createSavedFood, recordSavedFoodUsage } from "@/app/actions/saved-foods";
 import { Markdown } from "@/components/markdown";
 import { MACROS } from "@/lib/macros";
-import { MEAL_TYPES, type MealAnalysis, type MealType } from "@/lib/types";
+import { scaleFoodMacros } from "@/lib/nutrition";
+import { EMPTY_TOTALS, MEAL_TYPES, type MealAnalysis, type MealType, type SavedFood } from "@/lib/types";
 import { fileToResizedDataUrl } from "@/lib/image";
-import { cn, mealTypeForHour, toDateTimeLocalValue } from "@/lib/utils";
+import { cn, formatNumber, mealTypeForHour, toDateTimeLocalValue } from "@/lib/utils";
 
-type Phase = "input" | "analyzing" | "confirm";
+type Phase = "input" | "amount" | "analyzing" | "confirm";
+type Mode = "photo" | "frequent";
 
 interface Draft extends MealAnalysis {
   location: string;
@@ -40,12 +48,19 @@ interface Draft extends MealAnalysis {
 
 const MAX_IMAGES = 5;
 
-export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
+export function MealLogger({
+  aiEnabled,
+  savedFoods,
+}: {
+  aiEnabled: boolean;
+  savedFoods: SavedFood[];
+}) {
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const [phase, setPhase] = useState<Phase>("input");
+  const [mode, setMode] = useState<Mode>("photo");
   const [images, setImages] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [location, setLocation] = useState("");
@@ -61,6 +76,22 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   const [challenge, setChallenge] = useState("");
   const [chat, setChat] = useState<RefineTurn[]>([]);
   const [refining, startRefine] = useTransition();
+
+  // Frequent-food picker.
+  const [search, setSearch] = useState("");
+  const [selectedFood, setSelectedFood] = useState<SavedFood | null>(null);
+  const [amount, setAmount] = useState("");
+
+  // Save-as-frequent-food (only offered on the AI/photo confirm screen).
+  const [saveAsFood, setSaveAsFood] = useState(false);
+  const [foodUnit, setFoodUnit] = useState("");
+  const [foodQuantity, setFoodQuantity] = useState("1");
+
+  const filteredFoods = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q ? savedFoods.filter((f) => f.name.toLowerCase().includes(q)) : savedFoods;
+    return [...list].sort((a, b) => b.usage_count - a.usage_count || a.name.localeCompare(b.name));
+  }, [savedFoods, search]);
 
   async function handleFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
@@ -111,6 +142,38 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
         setPhase("input");
       }
     });
+  }
+
+  function pickFood(food: SavedFood) {
+    setError(null);
+    setSelectedFood(food);
+    setAmount(String(food.serving_size));
+    setPhase("amount");
+  }
+
+  function backToPicker() {
+    setPhase("input");
+    setSelectedFood(null);
+    setError(null);
+  }
+
+  function confirmAmount() {
+    if (!selectedFood) return;
+    const amt = Number(amount);
+    if (!(amt > 0)) {
+      setError("Enter an amount greater than 0.");
+      return;
+    }
+    setError(null);
+    const scaled = scaleFoodMacros(selectedFood, amt);
+    setMealTypeManual(true);
+    setDraft({
+      meal_type: selectedFood.meal_type,
+      description: selectedFood.name,
+      ...scaled,
+      location: selectedFood.location,
+    });
+    setPhase("confirm");
   }
 
   function challengeAI() {
@@ -166,22 +229,48 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
         location: draft.location,
         timestamp: new Date(loggedAt).toISOString(),
       });
-      if (res.ok) {
-        router.push("/log");
-        router.refresh();
-      } else {
+      if (!res.ok) {
         setError(res.error ?? "Failed to save.");
+        return;
       }
+
+      if (selectedFood) {
+        recordSavedFoodUsage(selectedFood.id);
+      } else if (saveAsFood && foodUnit.trim() && Number(foodQuantity) > 0) {
+        const saved = await createSavedFood({
+          name: draft.description,
+          meal_type: draft.meal_type,
+          location: draft.location,
+          serving_unit: foodUnit.trim(),
+          serving_size: Number(foodQuantity),
+          calories: draft.calories,
+          protein_g: draft.protein_g,
+          carbs_g: draft.carbs_g,
+          fats_g: draft.fats_g,
+          cholesterol_mg: draft.cholesterol_mg,
+        });
+        if (!saved.ok) console.error("createSavedFood failed", saved.error);
+      }
+
+      router.push("/log");
+      router.refresh();
     });
   }
 
   function reset() {
     setPhase("input");
+    setMode("photo");
     setDraft(null);
     setError(null);
     setChat([]);
     setChallenge("");
     setMealTypeManual(false);
+    setSelectedFood(null);
+    setAmount("");
+    setSearch("");
+    setSaveAsFood(false);
+    setFoodUnit("");
+    setFoodQuantity("1");
   }
 
   // Keep the meal type in step with the logged time until the user picks one.
@@ -200,12 +289,81 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
     return <AnalyzingState images={images} />;
   }
 
+  if (phase === "amount" && selectedFood) {
+    const preview = amount ? scaleFoodMacros(selectedFood, Number(amount) || 0) : EMPTY_TOTALS;
+    return (
+      <div className="space-y-5">
+        <button
+          type="button"
+          onClick={backToPicker}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ChevronLeft className="size-4" />
+          Back
+        </button>
+
+        <div>
+          <p className="text-lg font-semibold leading-snug">{selectedFood.name}</p>
+          {selectedFood.location && (
+            <p className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground">
+              <MapPin className="size-3.5" />
+              {selectedFood.location}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="amount">Amount ({selectedFood.serving_unit})</Label>
+          <Input
+            id="amount"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            autoFocus
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          {MACROS.map((m) => (
+            <div key={m.key} className="space-y-1">
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="size-2 rounded-full" style={{ backgroundColor: m.color }} />
+                {m.label}
+              </p>
+              <p className="text-lg font-semibold tabular-nums">
+                {formatNumber(preview[m.key], 1)}
+                <span className="ml-0.5 text-xs font-normal text-muted-foreground">{m.unit}</span>
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {error && <p className="text-sm text-destructive">{error}</p>}
+
+        <Button onClick={confirmAmount} size="lg" className="w-full">
+          Continue
+        </Button>
+      </div>
+    );
+  }
+
   if (phase === "confirm" && draft) {
     return (
       <div className="space-y-5">
         <div className="flex items-center gap-2 rounded-lg bg-primary/5 p-3 text-sm">
-          <Sparkles className="size-4 shrink-0 text-primary" />
-          <span>AI estimate ready — review and tweak anything before saving.</span>
+          {selectedFood ? (
+            <>
+              <Bookmark className="size-4 shrink-0 text-primary" />
+              <span>From your saved foods — review and tweak anything before saving.</span>
+            </>
+          ) : (
+            <>
+              <Sparkles className="size-4 shrink-0 text-primary" />
+              <span>AI estimate ready — review and tweak anything before saving.</span>
+            </>
+          )}
         </div>
 
         {images.length > 0 && (
@@ -305,78 +463,125 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
           ))}
         </div>
 
-        {/* Challenge / ask the AI before saving */}
-        <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <MessageCircle className="size-4 text-primary" />
-            Challenge or ask the AI
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Not convinced by the numbers? Push back or ask for detail — the AI will
-            re-evaluate and update the estimate above.
-          </p>
+        {!selectedFood && (
+          <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={saveAsFood}
+                onChange={(e) => setSaveAsFood(e.target.checked)}
+                className="size-4 rounded border-input"
+              />
+              <Bookmark className="size-4 text-primary" />
+              Also save this as a frequent food
+            </label>
 
-          {chat.length > 0 && (
-            <div className="space-y-2">
-              {chat.map((turn, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    "flex",
-                    turn.role === "user" ? "justify-end" : "justify-start",
-                  )}
-                >
+            {saveAsFood && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="food_unit">Unit</Label>
+                    <Input
+                      id="food_unit"
+                      value={foodUnit}
+                      onChange={(e) => setFoodUnit(e.target.value)}
+                      placeholder="e.g. portion, piece, g, ml"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="food_quantity">Quantity</Label>
+                    <Input
+                      id="food_quantity"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      value={foodQuantity}
+                      onChange={(e) => setFoodQuantity(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  The macros above are for {foodQuantity || "1"} {foodUnit.trim() || "unit"}.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Challenge / ask the AI before saving */}
+        {!selectedFood && (
+          <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <MessageCircle className="size-4 text-primary" />
+              Challenge or ask the AI
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Not convinced by the numbers? Push back or ask for detail — the AI will
+              re-evaluate and update the estimate above.
+            </p>
+
+            {chat.length > 0 && (
+              <div className="space-y-2">
+                {chat.map((turn, i) => (
                   <div
+                    key={i}
                     className={cn(
-                      "max-w-[85%] rounded-lg px-3 py-2 text-sm",
-                      turn.role === "user"
-                        ? "whitespace-pre-wrap bg-primary text-primary-foreground"
-                        : "border bg-card",
+                      "flex",
+                      turn.role === "user" ? "justify-end" : "justify-start",
                     )}
                   >
-                    {turn.role === "user" ? turn.text : <Markdown>{turn.text}</Markdown>}
+                    <div
+                      className={cn(
+                        "max-w-[85%] rounded-lg px-3 py-2 text-sm",
+                        turn.role === "user"
+                          ? "whitespace-pre-wrap bg-primary text-primary-foreground"
+                          : "border bg-card",
+                      )}
+                    >
+                      {turn.role === "user" ? turn.text : <Markdown>{turn.text}</Markdown>}
+                    </div>
                   </div>
-                </div>
-              ))}
-              {refining && (
-                <div className="flex justify-start">
-                  <div className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">
-                    <Loader2 className="size-3.5 animate-spin" />
-                    Re-evaluating…
+                ))}
+                {refining && (
+                  <div className="flex justify-start">
+                    <div className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">
+                      <Loader2 className="size-3.5 animate-spin" />
+                      Re-evaluating…
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
 
-          <div className="flex items-center gap-2">
-            <Input
-              value={challenge}
-              onChange={(e) => setChallenge(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  challengeAI();
-                }
-              }}
-              placeholder="e.g. That seems high — it was a small portion"
-              disabled={refining || pending}
-            />
-            <Button
-              type="button"
-              onClick={challengeAI}
-              disabled={refining || pending || !challenge.trim()}
-              size="icon"
-              aria-label="Send to the AI"
-            >
-              {refining ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Send className="size-4" />
-              )}
-            </Button>
+            <div className="flex items-center gap-2">
+              <Input
+                value={challenge}
+                onChange={(e) => setChallenge(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    challengeAI();
+                  }
+                }}
+                placeholder="e.g. That seems high — it was a small portion"
+                disabled={refining || pending}
+              />
+              <Button
+                type="button"
+                onClick={challengeAI}
+                disabled={refining || pending || !challenge.trim()}
+                size="icon"
+                aria-label="Send to the AI"
+              >
+                {refining ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Send className="size-4" />
+                )}
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
@@ -406,127 +611,196 @@ export function MealLogger({ aiEnabled }: { aiEnabled: boolean }) {
   // input phase
   return (
     <div className="space-y-5">
-      {!aiEnabled && (
-        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
-          AI analysis is disabled. Set{" "}
-          <code className="font-mono">OPENAI_API_KEY</code> to enable automatic
-          estimates.
-        </p>
-      )}
+      <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted p-1">
+        <button
+          type="button"
+          onClick={() => setMode("photo")}
+          className={cn(
+            "rounded-md py-2 text-sm font-medium transition-colors",
+            mode === "photo" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
+          )}
+        >
+          Photo
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("frequent")}
+          className={cn(
+            "rounded-md py-2 text-sm font-medium transition-colors",
+            mode === "frequent" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
+          )}
+        >
+          Frequent
+        </button>
+      </div>
 
-      {/* Camera input (opens the camera on mobile) and library input (multi-select). */}
-      <input
-        ref={cameraInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={(e) => {
-          handleFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
-      <input
-        ref={uploadInputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          handleFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
+      {mode === "frequent" ? (
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search saved foods"
+              className="pl-9"
+            />
+          </div>
 
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <Label>
-            Photos{" "}
-            <span className="font-normal text-muted-foreground">
-              {images.length > 0 ? `(${images.length}/${MAX_IMAGES})` : "(optional)"}
-            </span>
-          </Label>
-        </div>
-
-        {images.length > 0 && (
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-            {images.map((img, i) => (
-              <div key={i} className="group relative aspect-square">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={img}
-                  alt={`Meal ${i + 1}`}
-                  className="size-full rounded-lg object-cover"
-                />
+          {filteredFoods.length === 0 ? (
+            <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+              No saved foods yet — analyze a photo and check &quot;save this as a frequent
+              food&quot;, or{" "}
+              <Link href="/foods" className="text-primary underline underline-offset-2">
+                add one manually
+              </Link>
+              .
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {filteredFoods.map((food) => (
                 <button
+                  key={food.id}
                   type="button"
-                  onClick={() => removeImage(i)}
-                  aria-label={`Remove photo ${i + 1}`}
-                  className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"
+                  onClick={() => pickFood(food)}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"
                 >
-                  <X className="size-3.5" />
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{food.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {food.serving_size} {food.serving_unit} · {formatNumber(food.calories)} kcal
+                    </p>
+                  </div>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {images.length < MAX_IMAGES && (
-          <div className="grid grid-cols-2 gap-3">
-            <PhotoButton
-              icon={Camera}
-              label="Take photo"
-              onClick={() => cameraInputRef.current?.click()}
-            />
-            <PhotoButton
-              icon={ImagePlus}
-              label={images.length > 0 ? "Upload more" : "Upload image(s)"}
-              onClick={() => uploadInputRef.current?.click()}
-            />
-          </div>
-        )}
-
-        <p className="text-xs text-muted-foreground">
-          Add multiple angles (up to {MAX_IMAGES}) for a more accurate estimate.
-        </p>
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="notes">Notes (optional)</Label>
-        <Textarea
-          id="notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="e.g. Large bowl of chicken pho with extra herbs, no hoisin"
-          rows={3}
-        />
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="location-input">Location (optional)</Label>
-        <div className="relative">
-          <MapPin className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            id="location-input"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder="Where are you eating?"
-            className="pl-9"
-          />
+              ))}
+            </div>
+          )}
         </div>
-      </div>
+      ) : (
+        <>
+          {!aiEnabled && (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
+              AI analysis is disabled. Set{" "}
+              <code className="font-mono">OPENAI_API_KEY</code> to enable automatic
+              estimates.
+            </p>
+          )}
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+          {/* Camera input (opens the camera on mobile) and library input (multi-select). */}
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              handleFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              handleFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
 
-      <Button
-        onClick={analyze}
-        disabled={pending || !aiEnabled}
-        size="lg"
-        className="w-full"
-      >
-        <Sparkles className="size-4" />
-        Analyze with AI
-      </Button>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label>
+                Photos{" "}
+                <span className="font-normal text-muted-foreground">
+                  {images.length > 0 ? `(${images.length}/${MAX_IMAGES})` : "(optional)"}
+                </span>
+              </Label>
+            </div>
+
+            {images.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {images.map((img, i) => (
+                  <div key={i} className="group relative aspect-square">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={img}
+                      alt={`Meal ${i + 1}`}
+                      className="size-full rounded-lg object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeImage(i)}
+                      aria-label={`Remove photo ${i + 1}`}
+                      className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {images.length < MAX_IMAGES && (
+              <div className="grid grid-cols-2 gap-3">
+                <PhotoButton
+                  icon={Camera}
+                  label="Take photo"
+                  onClick={() => cameraInputRef.current?.click()}
+                />
+                <PhotoButton
+                  icon={ImagePlus}
+                  label={images.length > 0 ? "Upload more" : "Upload image(s)"}
+                  onClick={() => uploadInputRef.current?.click()}
+                />
+              </div>
+            )}
+
+            <p className="text-xs text-muted-foreground">
+              Add multiple angles (up to {MAX_IMAGES}) for a more accurate estimate.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="notes">Notes (optional)</Label>
+            <Textarea
+              id="notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Large bowl of chicken pho with extra herbs, no hoisin"
+              rows={3}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="location-input">Location (optional)</Label>
+            <div className="relative">
+              <MapPin className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="location-input"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="Where are you eating?"
+                className="pl-9"
+              />
+            </div>
+          </div>
+
+          {error && <p className="text-sm text-destructive">{error}</p>}
+
+          <Button
+            onClick={analyze}
+            disabled={pending || !aiEnabled}
+            size="lg"
+            className="w-full"
+          >
+            <Sparkles className="size-4" />
+            Analyze with AI
+          </Button>
+        </>
+      )}
     </div>
   );
 }
