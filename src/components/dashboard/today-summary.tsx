@@ -12,7 +12,13 @@ import type { Goals, MealLog } from "@/lib/types";
  * Today's calorie ring and macro bars. Client-side so "today" starts at local
  * midnight — a meal logged just after midnight counts toward the right day.
  */
-export function TodaySummary({ logs, goals }: { logs: MealLog[]; goals: Goals }) {
+export function TodaySummary({
+  logs,
+  goals,
+}: {
+  logs: MealLog[];
+  goals: Goals;
+}) {
   const totals = sumTotals(logsOnLocalDay(logs, toDateKey()));
   const calorieMacro = MACROS[0];
   const secondaryMacros = MACROS.slice(1);

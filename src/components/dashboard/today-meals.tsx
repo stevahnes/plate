@@ -12,7 +12,13 @@ import type { MealLog } from "@/lib/types";
  * Today's logged meals. Client-side so the day boundary is the device's local
  * midnight — see TodaySummary.
  */
-export function TodayMeals({ logs, isEditor }: { logs: MealLog[]; isEditor: boolean }) {
+export function TodayMeals({
+  logs,
+  isEditor,
+}: {
+  logs: MealLog[];
+  isEditor: boolean;
+}) {
   const todayLogs = logsOnLocalDay(logs, toDateKey());
 
   return (
@@ -32,14 +38,19 @@ export function TodayMeals({ logs, isEditor }: { logs: MealLog[]; isEditor: bool
           )}
         </div>
       ) : (
-        <ul className="divide-y">
+        <ul className="min-w-0 divide-y">
           {todayLogs
             .slice()
             .sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))
             .map((l) => (
-              <li key={l.id} className="flex items-center justify-between gap-3 py-2.5">
+              <li
+                key={l.id}
+                className="flex min-w-0 items-center justify-between gap-3 py-2.5"
+              >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{l.description}</p>
+                  <p className="truncate text-sm font-medium">
+                    {l.description}
+                  </p>
                   <p className="text-xs text-muted-foreground">{l.meal_type}</p>
                 </div>
                 <span className="shrink-0 text-sm font-medium tabular-nums text-[var(--calories)]">
@@ -59,7 +70,10 @@ export function TodayMealsSkeleton() {
     <TodayMealsCard>
       <div className="divide-y">
         {[0, 1].map((i) => (
-          <div key={i} className="flex items-center justify-between gap-3 py-2.5">
+          <div
+            key={i}
+            className="flex items-center justify-between gap-3 py-2.5"
+          >
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
               <div className="h-3 w-16 animate-pulse rounded bg-muted" />
@@ -90,7 +104,10 @@ function TodayMealsCard({
             </span>
           )}
         </CardTitle>
-        <Link href="/log" className="text-xs font-medium text-primary hover:underline">
+        <Link
+          href="/log"
+          className="text-xs font-medium text-primary hover:underline"
+        >
           Open daily log
         </Link>
       </CardHeader>

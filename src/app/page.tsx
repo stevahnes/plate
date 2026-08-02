@@ -24,10 +24,10 @@ export default async function HomePage() {
 
       <Greeting />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(280px,320px)_minmax(520px,1fr)]">
+      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(280px,320px)_minmax(520px,1fr)]">
         <TodaySummary logs={logs} goals={goals} />
 
-        <div className="grid gap-6">
+        <div className="grid min-w-0 gap-6">
           <SuggestionWidget />
           <TodayMeals logs={logs} isEditor={isEditor} />
         </div>

@@ -55,7 +55,14 @@ export function MacroRing({
     <div className="flex flex-col items-center gap-1.5">
       <div className="relative" style={{ width: size, height: size }}>
         <svg width={size} height={size} className="-rotate-90">
-          <circle cx={cx} cy={cy} r={radius} fill="none" stroke="var(--muted)" strokeWidth={stroke} />
+          <circle
+            cx={cx}
+            cy={cy}
+            r={radius}
+            fill="none"
+            stroke="var(--muted)"
+            strokeWidth={stroke}
+          />
           {e.denom > 0 && (
             <circle
               cx={cx}
@@ -81,13 +88,19 @@ export function MacroRing({
           )}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-lg font-semibold tabular-nums">{formatNumber(value)}</span>
-          <span className="text-[10px] text-muted-foreground">{formatGoalRange(range, unit)}</span>
+          <span className="text-lg font-semibold tabular-nums">
+            {formatNumber(value)}
+          </span>
+          <span className="text-[10px] text-muted-foreground">
+            {formatGoalRange(range, unit)}
+          </span>
         </div>
       </div>
       <div className="text-center">
         <p className="text-sm font-medium">{label}</p>
-        <p className={`text-xs ${captionClass(e.kind)}`}>{goalCaption(value, range, unit)}</p>
+        <p className={`text-xs ${captionClass(e.kind)}`}>
+          {goalCaption(value, range, unit)}
+        </p>
       </div>
     </div>
   );
@@ -104,19 +117,22 @@ interface MacroBarProps {
 /** Horizontal progress bar variant for secondary macros. */
 export function MacroBar({ value, range, label, unit, color }: MacroBarProps) {
   const e = evaluateGoal(value, range);
-  const pct = e.pct * 100;
+  const pct = Math.min(100, Math.max(0, e.pct * 100));
   const fill = e.kind === "over" ? "var(--destructive)" : color;
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between text-sm">
+    <div className="min-w-0 space-y-1.5">
+      <div className="flex min-w-0 items-baseline justify-between gap-2 text-sm">
         <span className="font-medium">{label}</span>
-        <span className="tabular-nums text-muted-foreground">
+        <span className="shrink-0 tabular-nums text-muted-foreground">
           {formatNumber(value)}
-          <span className="text-muted-foreground/70"> / {formatGoalRange(range, unit)}</span>
+          <span className="text-muted-foreground/70">
+            {" "}
+            / {formatGoalRange(range, unit)}
+          </span>
         </span>
       </div>
-      <div className="relative h-2.5 overflow-hidden rounded-full bg-muted">
+      <div className="relative h-2.5 w-full min-w-0 overflow-hidden rounded-full bg-muted">
         <div
           className="h-full rounded-full transition-all"
           style={{ width: `${pct}%`, backgroundColor: fill }}
@@ -124,12 +140,14 @@ export function MacroBar({ value, range, label, unit, color }: MacroBarProps) {
         {e.floorMarkerPct != null && (
           <span
             className="absolute top-1/2 h-3 w-0.5 -translate-y-1/2 rounded-full bg-foreground/70"
-            style={{ left: `${e.floorMarkerPct * 100}%` }}
+            style={{ left: `${Math.min(100, e.floorMarkerPct * 100)}%` }}
             aria-hidden
           />
         )}
       </div>
-      <p className={`text-xs ${captionClass(e.kind)}`}>{goalCaption(value, range, unit)}</p>
+      <p className={`text-xs ${captionClass(e.kind)}`}>
+        {goalCaption(value, range, unit)}
+      </p>
     </div>
   );
 }
