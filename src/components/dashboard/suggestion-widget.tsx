@@ -36,13 +36,15 @@ export function SuggestionWidget() {
         try {
           const { latitude, longitude } = pos.coords;
           const res = await fetch(
-            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`
+            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
           );
           const json = await res.json();
           const place = [json.city || json.locality, json.principalSubdivision]
             .filter(Boolean)
             .join(", ");
-          setLocation(place || `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`);
+          setLocation(
+            place || `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`,
+          );
         } catch {
           setError("Couldn't look up your location name.");
         } finally {
@@ -53,7 +55,7 @@ export function SuggestionWidget() {
         setError("Location permission denied.");
         setLocating(false);
       },
-      { timeout: 8000 }
+      { timeout: 8000 },
     );
   }
 
@@ -67,7 +69,7 @@ export function SuggestionWidget() {
       params.set("hour", String(now.getHours()));
       params.set(
         "localTime",
-        now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+        now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
       );
       // The route buckets today's meals by local day; only the browser knows the zone.
       params.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -89,7 +91,7 @@ export function SuggestionWidget() {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <div className="relative flex-1">
+        <div className="relative flex-1 min-w-0">
           <MapPin className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={location}
@@ -105,10 +107,17 @@ export function SuggestionWidget() {
             aria-label="Use my current location"
             className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            <LocateFixed className={locating ? "size-4 animate-pulse" : "size-4"} />
+            <LocateFixed
+              className={locating ? "size-4 animate-pulse" : "size-4"}
+            />
           </button>
         </div>
-        <Button onClick={fetchSuggestion} disabled={loading} size="icon" aria-label="Get suggestion">
+        <Button
+          onClick={fetchSuggestion}
+          disabled={loading}
+          size="icon"
+          aria-label="Get suggestion"
+        >
           {loading ? (
             <RefreshCw className="size-4 animate-spin" />
           ) : result ? (
@@ -145,8 +154,8 @@ export function SuggestionWidget() {
       ) : (
         !error && (
           <p className="text-sm text-muted-foreground">
-            Get an AI meal idea that factors in your location, the time of day, and what
-            you&apos;ve already eaten.
+            Get an AI meal idea that factors in your location, the time of day,
+            and what you&apos;ve already eaten.
           </p>
         )
       )}
