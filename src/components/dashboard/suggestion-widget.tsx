@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Sparkles, RefreshCw, MapPin, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Card, CardContent } from "@/components/ui/card";
 import { Markdown } from "@/components/markdown";
 
 interface SuggestionResult {
@@ -89,77 +90,79 @@ export function SuggestionWidget() {
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 min-w-0">
-          <MapPin className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder="Your location (optional)"
-            className="pl-9 pr-9"
-            onKeyDown={(e) => e.key === "Enter" && fetchSuggestion()}
-          />
-          <button
-            type="button"
-            onClick={detectLocation}
-            disabled={locating}
-            aria-label="Use my current location"
-            className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <LocateFixed
-              className={locating ? "size-4 animate-pulse" : "size-4"}
+    <Card>
+      <CardContent className="space-y-3 p-5">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <MapPin className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="Your location (optional)"
+              className="pl-9 pr-9"
+              onKeyDown={(e) => e.key === "Enter" && fetchSuggestion()}
             />
-          </button>
-        </div>
-        <Button
-          onClick={fetchSuggestion}
-          disabled={loading}
-          size="icon"
-          aria-label="Get suggestion"
-        >
-          {loading ? (
-            <RefreshCw className="size-4 animate-spin" />
-          ) : result ? (
-            <RefreshCw className="size-4" />
-          ) : (
-            <Sparkles className="size-4" />
-          )}
-        </Button>
-      </div>
-
-      {error && <p className="text-sm text-destructive">{error}</p>}
-
-      {result ? (
-        <div className="space-y-2 rounded-lg bg-primary/5 p-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="size-4 shrink-0 text-primary" />
-            <p className="text-sm font-semibold">{result.headline}</p>
+            <button
+              type="button"
+              onClick={detectLocation}
+              disabled={locating}
+              aria-label="Use my current location"
+              className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <LocateFixed
+                className={locating ? "size-4 animate-pulse" : "size-4"}
+              />
+            </button>
           </div>
-          <Markdown>{result.suggestion}</Markdown>
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            <Chip>{result.timeOfDay}</Chip>
-            <Chip>
-              {result.remaining.calories > 0
-                ? `${result.remaining.calories} kcal to ceiling`
-                : result.remaining.calories < 0
-                  ? `${Math.abs(result.remaining.calories)} kcal over`
-                  : "calories on target"}
-            </Chip>
-            {result.remaining.protein_g > 0 && (
-              <Chip>{result.remaining.protein_g}g protein to floor</Chip>
+          <Button
+            onClick={fetchSuggestion}
+            disabled={loading}
+            size="icon"
+            aria-label="Get suggestion"
+          >
+            {loading ? (
+              <RefreshCw className="size-4 animate-spin" />
+            ) : result ? (
+              <RefreshCw className="size-4" />
+            ) : (
+              <Sparkles className="size-4" />
             )}
-          </div>
+          </Button>
         </div>
-      ) : (
-        !error && (
-          <p className="text-sm text-muted-foreground">
-            Get an AI meal idea that factors in your location, the time of day,
-            and what you&apos;ve already eaten.
-          </p>
-        )
-      )}
-    </div>
+
+        {error && <p className="text-sm text-destructive">{error}</p>}
+
+        {result ? (
+          <div className="space-y-2 rounded-lg bg-primary/5 p-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-4 shrink-0 text-primary" />
+              <p className="text-sm font-semibold">{result.headline}</p>
+            </div>
+            <Markdown>{result.suggestion}</Markdown>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              <Chip>{result.timeOfDay}</Chip>
+              <Chip>
+                {result.remaining.calories > 0
+                  ? `${result.remaining.calories} kcal to ceiling`
+                  : result.remaining.calories < 0
+                    ? `${Math.abs(result.remaining.calories)} kcal over`
+                    : "calories on target"}
+              </Chip>
+              {result.remaining.protein_g > 0 && (
+                <Chip>{result.remaining.protein_g}g protein to floor</Chip>
+              )}
+            </div>
+          </div>
+        ) : (
+          !error && (
+            <p className="text-sm text-muted-foreground">
+              Get an AI meal idea that factors in your location, the time of
+              day, and what you&apos;ve already eaten.
+            </p>
+          )
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
