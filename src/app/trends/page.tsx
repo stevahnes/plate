@@ -1,15 +1,15 @@
 import { TrendingUp } from "lucide-react";
 import { TrendCharts } from "@/components/trends/trend-charts";
+import { ClientOnly } from "@/components/client-only";
 import { ConfigBanner } from "@/components/config-banner";
 import { ErrorBanner } from "@/components/error-banner";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { loadData } from "@/lib/data";
-import { lastNDaysTotals } from "@/lib/nutrition";
 
 export const dynamic = "force-dynamic";
 
 export default async function TrendsPage() {
   const { logs, goals, configured, error } = await loadData();
-  const daily = lastNDaysTotals(logs, 30);
   const hasData = logs.length > 0;
 
   return (
@@ -32,8 +32,31 @@ export default async function TrendsPage() {
           No data yet. Log a few meals to see your trends here.
         </div>
       ) : (
-        <TrendCharts data={daily} goals={goals} />
+        /* Day bucketing and the trailing window are timezone-dependent, so the
+           whole chart set — including the averages rendered as text — resolves on
+           the client. */
+        <ClientOnly fallback={<TrendChartsSkeleton />}>
+          <TrendCharts logs={logs} goals={goals} />
+        </ClientOnly>
       )}
+    </div>
+  );
+}
+
+function TrendChartsSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="h-11 w-full animate-pulse rounded-lg bg-muted" />
+      {[0, 1, 2].map((i) => (
+        <Card key={i}>
+          <CardHeader className="pb-2">
+            <div className="h-5 w-40 animate-pulse rounded bg-muted" />
+          </CardHeader>
+          <CardContent>
+            <div className="h-56 w-full animate-pulse rounded bg-muted" />
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 }

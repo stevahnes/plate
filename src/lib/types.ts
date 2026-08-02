@@ -7,6 +7,16 @@ export type MealType = (typeof MEAL_TYPES)[number];
 export const mealSchema = z.object({
   meal_type: z.enum(MEAL_TYPES),
   description: z.string().describe("A concise summary of the food items identified."),
+  food_name: z
+    .string()
+    .describe(
+      "A short, reusable catalog label for this food — 2-5 words, singular, title case. " +
+        "This names the *kind* of food, not this serving of it: omit all counts, weights, " +
+        'volumes, portions and serving fractions, since quantity is tracked separately. ' +
+        'E.g. "Pan-fried Egg" (not "2 fried eggs"), "Chicken Kebab Wrap" (not "half a wrap"), ' +
+        '"Oat Milk Latte" (not "16oz oat latte"). Keep a brand or product name when it ' +
+        'identifies the food itself, e.g. "Huel Black Vanilla".'
+    ),
   calories: z.number().describe("Total estimated calories (kcal)."),
   protein_g: z.number().describe("Grams of protein."),
   carbs_g: z.number().describe("Grams of carbohydrates."),

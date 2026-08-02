@@ -20,10 +20,10 @@ import {
 import { Flame } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MACROS } from "@/lib/macros";
-import { averageTotals, type DailyTotals } from "@/lib/nutrition";
+import { averageTotals, lastNDaysTotals } from "@/lib/nutrition";
 import { formatGoalRange } from "@/lib/goals";
 import { cn, formatNumber } from "@/lib/utils";
-import type { Goals } from "@/lib/types";
+import type { Goals, MealLog } from "@/lib/types";
 import { ClientOnly } from "@/components/client-only";
 
 const RANGES = [7, 14, 30] as const;
@@ -39,9 +39,15 @@ const tooltipStyle = {
 
 const axisTick = { fontSize: 11, fill: "var(--muted-foreground)" } as const;
 
-export function TrendCharts({ data, goals }: { data: DailyTotals[]; goals: Goals }) {
+/**
+ * Takes raw logs rather than pre-bucketed days — the day each log belongs to and
+ * the trailing-30-day window depend on the viewer's timezone, so both are derived
+ * here on the client.
+ */
+export function TrendCharts({ logs, goals }: { logs: MealLog[]; goals: Goals }) {
   const [range, setRange] = useState<Range>(7);
 
+  const data = useMemo(() => lastNDaysTotals(logs, Math.max(...RANGES)), [logs]);
   const sliced = useMemo(() => data.slice(-range), [data, range]);
   const averages = useMemo(() => averageTotals(sliced), [sliced]);
   const macroMeta = MACROS.find((m) => m.key === "calories")!;

@@ -1,9 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Home, NotebookPen, Target, TrendingUp, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+/**
+ * Where "/add" should return to after a save. Read at click time from
+ * `window.location` so the full URL — including a `?date=` on the daily log — is
+ * captured. Deliberately not `useSearchParams`: this component sits in the root
+ * layout, where that hook would tie the production build to every route staying
+ * dynamically rendered.
+ */
+export function addMealHref(): string {
+  const here = window.location.pathname + window.location.search;
+  if (here.startsWith("/add")) return "/add";
+  return `/add?from=${encodeURIComponent(here)}`;
+}
 
 const NAV_ITEMS = [
   { href: "/", label: "Home", icon: Home },
@@ -45,6 +58,7 @@ export function SidebarNav() {
 
 export function MobileNav({ isEditor }: { isEditor: boolean }) {
   const pathname = usePathname();
+  const router = useRouter();
 
   // Read-only viewers get a plain 4-tab bar; editors get the central
   // "+" FAB as the single, thumb-reachable way to log a meal.
@@ -67,13 +81,14 @@ export function MobileNav({ isEditor }: { isEditor: boolean }) {
           <MobileItem key={href} href={href} label={label} Icon={Icon} active={isActive(pathname, href)} />
         ))}
 
-        <Link
-          href="/add"
+        <button
+          type="button"
+          onClick={() => router.push(addMealHref())}
           aria-label="Log a meal"
           className="mx-auto -mt-5 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform active:scale-95"
         >
           <Plus className="size-7" />
-        </Link>
+        </button>
 
         {NAV_ITEMS.slice(2).map(({ href, label, icon: Icon }) => (
           <MobileItem key={href} href={href} label={label} Icon={Icon} active={isActive(pathname, href)} />

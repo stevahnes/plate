@@ -1,5 +1,5 @@
 import { EMPTY_TOTALS, type MacroTotals, type MealLog, type SavedFood } from "./types";
-import { toDateKey } from "./utils";
+import { dateKeyFromTimestamp, toDateKey } from "./utils";
 
 /** Scales a saved food's per-serving macros to the given amount (same unit as `food.serving_unit`). */
 export function scaleFoodMacros(food: SavedFood, amount: number): MacroTotals {
@@ -11,6 +11,14 @@ export function scaleFoodMacros(food: SavedFood, amount: number): MacroTotals {
     fats_g: food.fats_g * factor,
     cholesterol_mg: food.cholesterol_mg * factor,
   };
+}
+
+/**
+ * The logs that fall on `dateKey` in the viewer's timezone. Client-side only —
+ * see `lastNDaysTotals` for why.
+ */
+export function logsOnLocalDay(logs: MealLog[], dateKey: string): MealLog[] {
+  return logs.filter((l) => dateKeyFromTimestamp(l.timestamp, l.date) === dateKey);
 }
 
 export function sumTotals(logs: MacroTotals[]): MacroTotals {
@@ -34,13 +42,18 @@ export interface DailyTotals extends MacroTotals {
 /**
  * Builds an array of per-day totals for the last `days` days (inclusive of today),
  * filling in zero-days so charts/sparklines are continuous.
+ *
+ * Days are bucketed by the viewer's local day, derived from each log's UTC
+ * timestamp — so this must be called from a client component, where "today" and
+ * the weekday labels resolve against the device's timezone.
  */
 export function lastNDaysTotals(logs: MealLog[], days: number): DailyTotals[] {
   const byDate = new Map<string, MealLog[]>();
   for (const log of logs) {
-    const arr = byDate.get(log.date) ?? [];
+    const key = dateKeyFromTimestamp(log.timestamp, log.date);
+    const arr = byDate.get(key) ?? [];
     arr.push(log);
-    byDate.set(log.date, arr);
+    byDate.set(key, arr);
   }
 
   const out: DailyTotals[] = [];

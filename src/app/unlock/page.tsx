@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { UnlockForm, UnlockIcon } from "@/components/unlock-form";
 import { Card, CardContent } from "@/components/ui/card";
 import { isPasscodeConfigured } from "@/lib/auth";
+import { safeInternalPath } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export default async function UnlockPage({
   if (!isPasscodeConfigured()) redirect("/");
 
   const { from } = await searchParams;
-  const safeFrom = from && from.startsWith("/") && !from.startsWith("//") ? from : "/";
+  const safeFrom = safeInternalPath(from, "/");
 
   return (
     <div className="flex min-h-[80vh] flex-col items-center justify-center px-4">

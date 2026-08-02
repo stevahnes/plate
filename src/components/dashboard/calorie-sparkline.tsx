@@ -9,18 +9,27 @@ import {
   Tooltip,
   XAxis,
 } from "recharts";
-import type { DailyTotals } from "@/lib/nutrition";
+import { useMemo } from "react";
+import { lastNDaysTotals } from "@/lib/nutrition";
 import { formatNumber } from "@/lib/utils";
-import type { GoalRange } from "@/lib/types";
+import type { GoalRange, MealLog } from "@/lib/types";
 import { ClientOnly } from "@/components/client-only";
 
+/**
+ * Takes raw logs rather than pre-bucketed days: the last-N-day window and each
+ * log's day depend on the viewer's timezone, so they're derived here on the
+ * client instead of on the server.
+ */
 export function CalorieSparkline({
-  data,
+  logs,
+  days,
   range,
 }: {
-  data: DailyTotals[];
+  logs: MealLog[];
+  days: number;
   range: GoalRange;
 }) {
+  const data = useMemo(() => lastNDaysTotals(logs, days), [logs, days]);
   const hasMin = range.min > 0;
   const hasMax = range.max > 0;
   return (

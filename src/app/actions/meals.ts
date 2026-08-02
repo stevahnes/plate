@@ -113,7 +113,11 @@ export async function analyzeMealImage(
             "Estimate using standard serving sizes only when no label or specific product is available, " +
             "factoring in user notes. Return exact numbers. In `description`, briefly note key " +
             "assumptions (e.g. \"per label, 1 serving = 30g; ~2 servings shown\"). If only notes are " +
-            "provided with no image, estimate from the notes.",
+            "provided with no image, estimate from the notes.\n\n" +
+            "`description` and `food_name` are different: `description` describes *this* serving and " +
+            "keeps the quantity assumptions above, while `food_name` is a short reusable label for the " +
+            "kind of food, used to save it to a reorderable catalog where quantity is tracked as a " +
+            "separate field. Never put counts, weights, or portions in `food_name`.",
         },
         { role: "user", content },
       ],
@@ -205,7 +209,10 @@ export async function refineMealAnalysis(args: {
             "facts over generic serving-size guesses. If a change is warranted, adjust the numbers; if " +
             "your estimate is sound, keep it and explain why. Always return the COMPLETE updated estimate " +
             "(all fields), and put a concise, friendly 1-3 sentence response in `reply` that directly " +
-            "addresses the user's message.",
+            "addresses the user's message.\n\n" +
+            "`food_name` is a short, quantity-agnostic label for the kind of food (no counts, weights, " +
+            "or portions) — keep it stable across turns unless the user tells you the food itself was " +
+            "misidentified. Adjusting the amount changes `description` and the numbers, not `food_name`.",
         },
         ...(history ?? []).map((t) => ({ role: t.role, content: t.text })),
         { role: "user" as const, content },
@@ -241,14 +248,23 @@ export async function saveLog(input: {
   location?: string;
   /** ISO string of when the meal was eaten. Defaults to now. */
   timestamp?: string;
+  /**
+   * The local YYYY-MM-DD the meal was eaten on, as computed by the browser. Day
+   * views derive their own key from `timestamp` in the viewer's zone, so this is
+   * only for keeping the sheet's `date` column readable — deriving it here would
+   * stamp it with the deploy region's day.
+   */
+  date?: string;
 }): Promise<SaveResult> {
   await assertEditRole();
   const parsed = input.timestamp ? new Date(input.timestamp) : new Date();
   const when = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const localDate =
+    input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : toDateKey(when);
   const log: MealLog = {
     id: randomUUID(),
     timestamp: when.toISOString(),
-    date: toDateKey(when),
+    date: localDate,
     meal_type: input.meal_type || mealTypeForHour(when.getHours()),
     description: input.description.trim() || "Untitled meal",
     calories: Math.max(0, Math.round(input.calories)),

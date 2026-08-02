@@ -203,12 +203,6 @@ export async function getLogs(): Promise<MealLog[]> {
     }));
 }
 
-/** Reads logs for a single YYYY-MM-DD date. */
-export async function getLogsByDate(date: string): Promise<MealLog[]> {
-  const all = await getLogs();
-  return all.filter((l) => l.date === date);
-}
-
 /** Appends a single meal log row. */
 export async function appendLog(log: MealLog): Promise<void> {
   const sheets = getClient();

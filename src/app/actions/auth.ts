@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AUTH_COOKIE, passcodeToken, getSessionRole } from "@/lib/auth";
+import { safeInternalPath } from "@/lib/utils";
 
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
@@ -21,9 +22,8 @@ export async function unlock(
   if (!editPasscode) redirect("/");
 
   const passcode = String(formData.get("passcode") ?? "");
-  const fromRaw = String(formData.get("from") ?? "/");
   // Only allow internal redirects.
-  const from = fromRaw.startsWith("/") && !fromRaw.startsWith("//") ? fromRaw : "/";
+  const from = safeInternalPath(String(formData.get("from") ?? "/"), "/");
 
   let token: string | null = null;
 

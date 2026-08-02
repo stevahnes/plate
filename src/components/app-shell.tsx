@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Salad, Plus, LogOut } from "lucide-react";
-import { SidebarNav, MobileNav } from "@/components/nav";
+import { SidebarNav, MobileNav, addMealHref } from "@/components/nav";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { lock } from "@/app/actions/auth";
@@ -16,6 +16,7 @@ export function AppShell({
   isEditor: boolean;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
 
   // The unlock screen renders without app chrome.
   if (pathname === "/unlock") {
@@ -40,11 +41,9 @@ export function AppShell({
 
         <div className="mt-auto space-y-1">
           {isEditor && (
-            <Button asChild className="w-full" size="lg">
-              <Link href="/add">
-                <Plus className="size-5" />
-                Quick Log
-              </Link>
+            <Button className="w-full" size="lg" onClick={() => router.push(addMealHref())}>
+              <Plus className="size-5" />
+              Quick Log
             </Button>
           )}
           <div className="flex items-center justify-between gap-2 px-1 py-1">

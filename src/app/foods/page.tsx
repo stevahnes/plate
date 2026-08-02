@@ -9,11 +9,23 @@ import { DeleteFoodButton } from "@/components/foods/delete-food-button";
 import { SavedFoodForm } from "@/components/foods/saved-food-form";
 import { getSavedFoods, isSheetsConfigured } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
+import { safeInternalPath } from "@/lib/utils";
 import type { SavedFood } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function FoodsPage() {
+export default async function FoodsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ from?: string }>;
+}) {
+  // "/add" passes its own return target along, so going Back resumes the flow
+  // where it started rather than dropping the origin.
+  const { from } = await searchParams;
+  const backHref = from
+    ? `/add?from=${encodeURIComponent(safeInternalPath(from, "/log"))}`
+    : "/add";
+
   const store = await cookies();
   const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
   const isEditor = role === null || role === "edit";
@@ -35,7 +47,7 @@ export default async function FoodsPage() {
   return (
     <div className="mx-auto max-w-xl space-y-5">
       <Link
-        href="/add"
+        href={backHref}
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
         <ChevronLeft className="size-4" />

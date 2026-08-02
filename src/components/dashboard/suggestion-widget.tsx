@@ -69,6 +69,8 @@ export function SuggestionWidget() {
         "localTime",
         now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
       );
+      // The route buckets today's meals by local day; only the browser knows the zone.
+      params.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone);
       const res = await fetch(`/api/suggest?${params.toString()}`);
       const json = await res.json();
       if (!res.ok) {

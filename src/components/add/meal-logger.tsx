@@ -51,9 +51,12 @@ const MAX_IMAGES = 5;
 export function MealLogger({
   aiEnabled,
   savedFoods,
+  returnTo,
 }: {
   aiEnabled: boolean;
   savedFoods: SavedFood[];
+  /** Page to go back to after saving — where the user was when they hit "+". */
+  returnTo: string;
 }) {
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -82,8 +85,12 @@ export function MealLogger({
   const [selectedFood, setSelectedFood] = useState<SavedFood | null>(null);
   const [amount, setAmount] = useState("");
 
-  // Save-as-frequent-food (only offered on the AI/photo confirm screen).
+  // Save-as-frequent-food (only offered on the AI/photo confirm screen). The
+  // name is kept separate from `draft.description`: the description covers this
+  // serving ("2 pan-fried eggs"), while the catalog entry names the food itself
+  // because quantity already lives in serving_unit/serving_size.
   const [saveAsFood, setSaveAsFood] = useState(false);
+  const [foodName, setFoodName] = useState("");
   const [foodUnit, setFoodUnit] = useState("");
   const [foodQuantity, setFoodQuantity] = useState("1");
 
@@ -170,6 +177,8 @@ export function MealLogger({
     setDraft({
       meal_type: selectedFood.meal_type,
       description: selectedFood.name,
+      // Already a catalog label — it's where the convention came from.
+      food_name: selectedFood.name,
       ...scaled,
       location: selectedFood.location,
     });
@@ -189,6 +198,7 @@ export function MealLogger({
         current: {
           meal_type: draft.meal_type,
           description: draft.description,
+          food_name: draft.food_name,
           calories: draft.calories,
           protein_g: draft.protein_g,
           carbs_g: draft.carbs_g,
@@ -228,6 +238,9 @@ export function MealLogger({
         cholesterol_mg: draft.cholesterol_mg,
         location: draft.location,
         timestamp: new Date(loggedAt).toISOString(),
+        // `loggedAt` is already device-local wall clock, so its date part *is*
+        // the local day key — no conversion needed.
+        date: loggedAt.slice(0, 10),
       });
       if (!res.ok) {
         setError(res.error ?? "Failed to save.");
@@ -238,7 +251,7 @@ export function MealLogger({
         recordSavedFoodUsage(selectedFood.id);
       } else if (saveAsFood && foodUnit.trim() && Number(foodQuantity) > 0) {
         const saved = await createSavedFood({
-          name: draft.description,
+          name: foodName.trim() || draft.food_name.trim() || draft.description,
           meal_type: draft.meal_type,
           location: draft.location,
           serving_unit: foodUnit.trim(),
@@ -252,7 +265,7 @@ export function MealLogger({
         if (!saved.ok) console.error("createSavedFood failed", saved.error);
       }
 
-      router.push("/log");
+      router.push(returnTo);
       router.refresh();
     });
   }
@@ -269,6 +282,7 @@ export function MealLogger({
     setAmount("");
     setSearch("");
     setSaveAsFood(false);
+    setFoodName("");
     setFoodUnit("");
     setFoodQuantity("1");
   }
@@ -469,7 +483,11 @@ export function MealLogger({
               <input
                 type="checkbox"
                 checked={saveAsFood}
-                onChange={(e) => setSaveAsFood(e.target.checked)}
+                onChange={(e) => {
+                  setSaveAsFood(e.target.checked);
+                  // Seed from the AI's catalog label, but never clobber an edit.
+                  if (e.target.checked && !foodName.trim()) setFoodName(draft.food_name);
+                }}
                 className="size-4 rounded border-input"
               />
               <Bookmark className="size-4 text-primary" />
@@ -478,6 +496,19 @@ export function MealLogger({
 
             {saveAsFood && (
               <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="food_name">Name</Label>
+                  <Input
+                    id="food_name"
+                    value={foodName}
+                    onChange={(e) => setFoodName(e.target.value)}
+                    placeholder="e.g. Pan-fried Egg"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Names the food, not this serving — leave the quantity out, it&apos;s
+                    set below.
+                  </p>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="food_unit">Unit</Label>
@@ -650,7 +681,10 @@ export function MealLogger({
             <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
               No saved foods yet — analyze a photo and check &quot;save this as a frequent
               food&quot;, or{" "}
-              <Link href="/foods" className="text-primary underline underline-offset-2">
+              <Link
+                href={`/foods?from=${encodeURIComponent(returnTo)}`}
+                className="text-primary underline underline-offset-2"
+              >
                 add one manually
               </Link>
               .

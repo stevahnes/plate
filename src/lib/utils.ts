@@ -35,6 +35,54 @@ export function toDateTimeLocalValue(date: Date = new Date()): string {
   );
 }
 
+/**
+ * The day a UTC timestamp falls on *in the viewer's timezone* — the key every
+ * day view groups and filters by. Timestamps are stored as UTC instants, so the
+ * day they belong to is only knowable once a zone is applied; call this from the
+ * client so that zone is the device's. `fallback` covers a hand-edited sheet row
+ * with an unparseable timestamp (pass the row's stored `date`).
+ */
+export function dateKeyFromTimestamp(timestamp: string, fallback = ""): string {
+  const d = new Date(timestamp);
+  return Number.isNaN(d.getTime()) ? fallback : toDateKey(d);
+}
+
+/** Wall-clock time of a UTC timestamp in the viewer's timezone, e.g. "12:30 AM". */
+export function formatLocalTime(timestamp: string): string {
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+/**
+ * YYYY-MM-DD for a given instant in an explicit IANA zone. Only needed where the
+ * day key must be derived on the server (the suggest route, which is handed the
+ * browser's zone); elsewhere prefer `toDateKey`/`dateKeyFromTimestamp`, which
+ * already follow the device.
+ */
+export function dateKeyInZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+/**
+ * Guards a caller-supplied redirect target so it can only point back into this
+ * app. Rejects anything not rooted at "/", plus "//host" and "/\host", which
+ * browsers resolve as protocol-relative external URLs.
+ */
+export function safeInternalPath(raw: string | undefined, fallback: string): string {
+  if (!raw || !raw.startsWith("/")) return fallback;
+  if (raw[1] === "/" || raw[1] === "\\") return fallback;
+  return raw;
+}
+
 // Drinks/beverages aren't time-based, so they're never inferred here — they
 // come from the AI estimate or a manual pick instead.
 export function mealTypeForHour(hour: number): MealType {

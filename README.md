@@ -98,6 +98,11 @@ The app creates the two required tabs and their headers automatically on first w
 id | timestamp | date | meal_type | description | calories | protein_g | carbs_g | fats_g | cholesterol_mg | location
 ```
 
+> `timestamp` is the authoritative UTC instant. `date` is a convenience label
+> holding the local day the meal was logged on — the app doesn't group by it, and
+> instead derives each meal's day from `timestamp` in whichever timezone you're
+> viewing from, so totals stay correct across midnight and across timezones.
+
 **`Goals`** — most recent row (by timestamp) is treated as active:
 
 ```

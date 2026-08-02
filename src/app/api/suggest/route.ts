@@ -3,11 +3,11 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { generateObject } from "ai";
 import { mealModel, isAIConfigured } from "@/lib/ai";
-import { getActiveGoals, getLogsByDate } from "@/lib/sheets";
+import { getActiveGoals, getLogs } from "@/lib/sheets";
 import { sumTotals } from "@/lib/nutrition";
 import { evaluateGoal } from "@/lib/goals";
 import { MACROS } from "@/lib/macros";
-import { toDateKey } from "@/lib/utils";
+import { dateKeyInZone } from "@/lib/utils";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import type { MealLog } from "@/lib/types";
 
@@ -48,6 +48,21 @@ function timeContext(hour: number): { label: string; guidance: string } {
   };
 }
 
+/**
+ * Validates a client-supplied IANA timezone by asking Intl to use it, falling
+ * back to the server's zone. Guards against a junk `tz` param throwing a
+ * RangeError deeper in the request.
+ */
+function resolveTimeZone(raw: string | null): string {
+  const candidate = raw?.trim();
+  if (!candidate) return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    return Intl.DateTimeFormat("en-US", { timeZone: candidate }).resolvedOptions().timeZone;
+  } catch {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+}
+
 
 export async function GET(request: Request) {
   // Meal suggestions are an edit-only feature. When an edit passcode is
@@ -81,11 +96,17 @@ export async function GET(request: Request) {
     : new Date().getHours();
   const localTime = searchParams.get("localTime")?.trim() || "";
 
+  // Likewise the client's IANA zone, so "today" here means the user's day rather
+  // than the deploy region's. Falls back to the server zone if it's missing or
+  // not a zone this runtime recognizes.
+  const timeZone = resolveTimeZone(searchParams.get("tz"));
+
   try {
-    const [goals, logs] = await Promise.all([
-      getActiveGoals(),
-      getLogsByDate(toDateKey()),
-    ]);
+    const [goals, allLogs] = await Promise.all([getActiveGoals(), getLogs()]);
+    const today = dateKeyInZone(new Date(), timeZone);
+    const logs = allLogs.filter(
+      (l: MealLog) => dateKeyInZone(new Date(l.timestamp), timeZone) === today,
+    );
     const totals = sumTotals(logs);
 
     const { label: timeOfDay, guidance } = timeContext(hour);
