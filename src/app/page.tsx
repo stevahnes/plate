@@ -1,42 +1,36 @@
-import { redirect } from "next/navigation";
-import { UnlockForm, UnlockIcon } from "@/components/unlock-form";
-import { Card, CardContent } from "@/components/ui/card";
-import { isPasscodeConfigured } from "@/lib/auth";
-import { safeInternalPath } from "@/lib/utils";
+import { cookies } from "next/headers";
+import { ConfigBanner } from "@/components/config-banner";
+import { ErrorBanner } from "@/components/error-banner";
+import { Greeting } from "@/components/dashboard/greeting";
+import { SuggestionWidget } from "@/components/dashboard/suggestion-widget";
+import { TodayMeals } from "@/components/dashboard/today-meals";
+import { TodaySummary } from "@/components/dashboard/today-summary";
+import { loadData } from "@/lib/data";
+import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-export default async function UnlockPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ from?: string }>;
-}) {
-  // If no passcode is configured the app isn't locked — skip the gate.
-  if (!isPasscodeConfigured()) redirect("/");
+export default async function HomePage() {
+  const store = await cookies();
+  const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
+  const isEditor = role === null || role === "edit";
 
-  const { from } = await searchParams;
-  const safeFrom = safeInternalPath(from, "/");
+  const { logs, goals, configured, error } = await loadData();
 
   return (
-    <div className="flex min-h-[80vh] flex-col items-center justify-center px-4">
-      <div className="flex w-full max-w-sm flex-col items-center gap-6">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <UnlockIcon />
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">Plate is locked</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Enter your passcode to continue.{" "}
-              {process.env.APP_VIEW_PASSCODE
-                ? "Use the edit passcode for full access, or the view passcode for read-only access."
-                : null}
-            </p>
-          </div>
+    <div className="space-y-6">
+      <ConfigBanner configured={configured} />
+      <ErrorBanner error={error} />
+
+      <Greeting />
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(280px,320px)_minmax(520px,1fr)]">
+        <TodaySummary logs={logs} goals={goals} />
+
+        <div className="grid gap-6">
+          <SuggestionWidget />
+          <TodayMeals logs={logs} isEditor={isEditor} />
         </div>
-        <Card className="w-full">
-          <CardContent className="p-5">
-            <UnlockForm from={safeFrom} />
-          </CardContent>
-        </Card>
       </div>
     </div>
   );
