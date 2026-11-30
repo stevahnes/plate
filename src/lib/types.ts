@@ -22,6 +22,7 @@ export const mealSchema = z.object({
   carbs_g: z.number().describe("Grams of carbohydrates."),
   fats_g: z.number().describe("Grams of fat."),
   cholesterol_mg: z.number().describe("Milligrams of cholesterol."),
+  fibre_g: z.number().describe("Grams of dietary fibre."),
 });
 
 export type MealAnalysis = z.infer<typeof mealSchema>;
@@ -52,10 +53,17 @@ export interface MealLog {
   carbs_g: number;
   fats_g: number;
   cholesterol_mg: number;
+  fibre_g: number;
   location: string;
 }
 
-export type MacroKey = "calories" | "protein_g" | "carbs_g" | "fats_g" | "cholesterol_mg";
+export type MacroKey =
+  | "calories"
+  | "protein_g"
+  | "carbs_g"
+  | "fats_g"
+  | "cholesterol_mg"
+  | "fibre_g";
 
 /**
  * A saved/frequent food in the catalog. Macros are stored per `serving_size`
@@ -74,6 +82,7 @@ export interface SavedFood {
   carbs_g: number;
   fats_g: number;
   cholesterol_mg: number;
+  fibre_g: number;
   usage_count: number;
   last_used_at: string;
   created_at: string;
@@ -101,6 +110,7 @@ export interface Goals {
   carbs_g: GoalRange;
   fats_g: GoalRange;
   cholesterol_mg: GoalRange;
+  fibre_g: GoalRange;
 }
 
 export const DEFAULT_GOALS: Goals = {
@@ -110,6 +120,7 @@ export const DEFAULT_GOALS: Goals = {
   carbs_g: { min: 0, max: 250 },
   fats_g: { min: 0, max: 70 },
   cholesterol_mg: { min: 0, max: 300 },
+  fibre_g: { min: 30, max: 0 },
 };
 
 /**
@@ -139,6 +150,7 @@ export interface MacroTotals {
   carbs_g: number;
   fats_g: number;
   cholesterol_mg: number;
+  fibre_g: number;
 }
 
 export const EMPTY_TOTALS: MacroTotals = {
@@ -147,4 +159,160 @@ export const EMPTY_TOTALS: MacroTotals = {
   carbs_g: 0,
   fats_g: 0,
   cholesterol_mg: 0,
+  fibre_g: 0,
 };
+
+/* ------------------------------------------------------------------ */
+/* Weekly review                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A machine-trackable focus for the coming week. The dashboard turns this into
+ * a live counter (e.g. "Extras this week: 3 / 5"). `type: "none"` is a purely
+ * qualitative focus (e.g. "one starch at dinner") with no live metric.
+ */
+export type WeeklyFocusMetricType =
+  | "extras_count"
+  | "calorie_weekly_avg"
+  | "protein_daily_avg"
+  | "fat_daily_avg"
+  | "fibre_daily_avg"
+  | "none";
+
+export type WeeklyFocusDirection = "at_most" | "at_least" | "around";
+
+export interface WeeklyFocusMetric {
+  type: WeeklyFocusMetricType;
+  /** The number to hit/stay-under/stay-around. Ignored when type is "none". */
+  target: number;
+  direction: WeeklyFocusDirection;
+  unit: string;
+  /** Short label for the counter, e.g. "Extras", "Weekly avg". */
+  label: string;
+}
+
+export type WeeklySnippetStatus = "good" | "warn" | "bad" | "neutral";
+
+/** A single TL;DR card at the top of the review. */
+export interface WeeklySnippet {
+  label: string;
+  value: string;
+  /** Optional week-over-week movement, e.g. "↓ 113 kcal". */
+  delta: string;
+  status: WeeklySnippetStatus;
+}
+
+export interface WeeklyDayStat extends MacroTotals {
+  date: string;
+  /** Weekday short label, e.g. "Mon". */
+  label: string;
+  logged: boolean;
+}
+
+export interface WeeklyExtra {
+  description: string;
+  date: string;
+  calories: number;
+}
+
+/** Deterministic, code-computed figures for a week (never AI-invented). */
+export interface WeeklyStats {
+  week_start: string;
+  week_end: string;
+  days: WeeklyDayStat[];
+  /** Average across days that have any logged calories. */
+  averages: MacroTotals;
+  totals: MacroTotals;
+  loggedDays: number;
+  daysOverCalorieCeiling: number;
+  extras: WeeklyExtra[];
+  extrasCount: number;
+  extrasCalories: number;
+}
+
+/** A persisted weekly review (mirrors the `WeeklyReviews` sheet columns). */
+export interface WeeklyReview {
+  id: string;
+  /** The Monday (YYYY-MM-DD) of the reviewed week — the natural unique key. */
+  week_start: string;
+  generated_at: string;
+  model: string;
+  headline: string;
+  snippets: WeeklySnippet[];
+  body_markdown: string;
+  focus_headline: string;
+  focus_detail: string;
+  focus_metric: WeeklyFocusMetric;
+  /** Proposed adjusted DAILY goals, or null when no change is suggested. */
+  proposed_goals: Goals | null;
+  goals_rationale: string;
+  stats: WeeklyStats;
+}
+
+const goalRangeSchema = z.object({
+  min: z.number().describe("Floor (0 = no floor)."),
+  max: z.number().describe("Ceiling (0 = no ceiling)."),
+});
+
+/**
+ * Schema for the AI-generated parts of a weekly review. Deterministic numbers
+ * (daily table, averages, extras count) are computed in code and injected into
+ * the prompt — the model composes prose and chooses a focus, it does not invent
+ * the figures.
+ */
+export const weeklyReviewSchema = z.object({
+  headline: z
+    .string()
+    .describe("One encouraging, specific sentence summarizing the week."),
+  snippets: z
+    .array(
+      z.object({
+        label: z.string().describe("Short metric name, e.g. 'Avg calories'."),
+        value: z.string().describe("The value with unit, e.g. '1,953 kcal'."),
+        delta: z
+          .string()
+          .describe("Week-over-week movement, e.g. '↓ 113 vs last week'. Empty string if unknown."),
+        status: z.enum(["good", "warn", "bad", "neutral"]),
+      }),
+    )
+    .describe("Exactly 3–5 TL;DR cards shown at the top (no more than five)."),
+  body_markdown: z
+    .string()
+    .describe(
+      "The full analysis in markdown with these sections (use ## headings): " +
+        "'What went well', 'What held you back' (name specific meals with their kcal from the provided data), " +
+        "'Fibre & cholesterol', and 'This week's focus'. Warm, specific, nutritionist voice.",
+    ),
+  focus_headline: z.string().describe("The single focus for the coming week, as a short imperative."),
+  focus_detail: z.string().describe("1-3 sentences explaining the focus and how to apply it."),
+  focus_metric: z.object({
+    type: z.enum([
+      "extras_count",
+      "calorie_weekly_avg",
+      "protein_daily_avg",
+      "fat_daily_avg",
+      "fibre_daily_avg",
+      "none",
+    ]),
+    target: z.number().describe("The numeric target. Use 0 when type is 'none'."),
+    direction: z.enum(["at_most", "at_least", "around"]),
+    unit: z.string().describe("e.g. 'extras', 'kcal', 'g'. Empty string when type is 'none'."),
+    label: z.string().describe("Short counter label, e.g. 'Extras', 'Weekly avg'."),
+  }),
+  proposed_goals: z
+    .object({
+      calories: goalRangeSchema,
+      protein_g: goalRangeSchema,
+      carbs_g: goalRangeSchema,
+      fats_g: goalRangeSchema,
+      cholesterol_mg: goalRangeSchema,
+      fibre_g: goalRangeSchema,
+    })
+    .nullable()
+    .describe("Adjusted DAILY goal ranges, or null when the current targets are fine."),
+  goals_rationale: z
+    .string()
+    .describe("Why the targets should change. Empty string when proposed_goals is null."),
+});
+
+export type WeeklyReviewGenerated = z.infer<typeof weeklyReviewSchema>;

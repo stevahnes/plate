@@ -86,7 +86,7 @@ export function TodaySummarySkeleton() {
           <CardTitle className="text-base">Macronutrients</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 pt-2 sm:grid-cols-2">
-          {[0, 1, 2, 3].map((i) => (
+          {[0, 1, 2, 3, 4].map((i) => (
             <div key={i} className="space-y-2">
               <div className="h-3 w-24 animate-pulse rounded bg-muted" />
               <div className="h-2 w-full animate-pulse rounded-full bg-muted" />

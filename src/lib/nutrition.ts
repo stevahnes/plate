@@ -10,6 +10,7 @@ export function scaleFoodMacros(food: SavedFood, amount: number): MacroTotals {
     carbs_g: food.carbs_g * factor,
     fats_g: food.fats_g * factor,
     cholesterol_mg: food.cholesterol_mg * factor,
+    fibre_g: food.fibre_g * factor,
   };
 }
 
@@ -29,6 +30,7 @@ export function sumTotals(logs: MacroTotals[]): MacroTotals {
       carbs_g: acc.carbs_g + l.carbs_g,
       fats_g: acc.fats_g + l.fats_g,
       cholesterol_mg: acc.cholesterol_mg + l.cholesterol_mg,
+      fibre_g: acc.fibre_g + l.fibre_g,
     }),
     { ...EMPTY_TOTALS }
   );
@@ -82,5 +84,6 @@ export function averageTotals(daily: DailyTotals[]): MacroTotals {
     carbs_g: sum.carbs_g / active.length,
     fats_g: sum.fats_g / active.length,
     cholesterol_mg: sum.cholesterol_mg / active.length,
+    fibre_g: sum.fibre_g / active.length,
   };
 }

@@ -9,6 +9,7 @@ import {
   type MealType,
   type SavedFood,
   type UsageRecord,
+  type WeeklyReview,
 } from "./types";
 import { MACROS, type GoalKind } from "./macros";
 
@@ -16,6 +17,7 @@ const LOGS_SHEET = "Logs";
 const GOALS_SHEET = "Goals";
 const USAGE_SHEET = "Usage";
 const SAVED_FOODS_SHEET = "SavedFoods";
+const WEEKLY_REVIEWS_SHEET = "WeeklyReviews";
 
 /** Macro columns, in the canonical order they appear in the Goals sheet. */
 const GOAL_MACROS: MacroKey[] = [
@@ -24,6 +26,7 @@ const GOAL_MACROS: MacroKey[] = [
   "carbs_g",
   "fats_g",
   "cholesterol_mg",
+  "fibre_g",
 ];
 
 const MACRO_KIND: Record<MacroKey, GoalKind> = Object.fromEntries(
@@ -42,6 +45,7 @@ const LOGS_HEADER = [
   "fats_g",
   "cholesterol_mg",
   "location",
+  "fibre_g",
 ];
 
 const GOALS_HEADER = [
@@ -79,6 +83,24 @@ const SAVED_FOODS_HEADER = [
   "usage_count",
   "last_used_at",
   "created_at",
+  // Appended after the original columns so existing rows stay aligned.
+  "fibre_g",
+];
+
+const WEEKLY_REVIEWS_HEADER = [
+  "id",
+  "week_start",
+  "generated_at",
+  "model",
+  "headline",
+  "body_markdown",
+  "focus_headline",
+  "focus_detail",
+  "snippets_json",
+  "focus_metric_json",
+  "proposed_goals_json",
+  "goals_rationale",
+  "stats_json",
 ];
 
 /** True when the service account + spreadsheet env vars are present. */
@@ -139,7 +161,13 @@ export async function ensureSheets(): Promise<void> {
   );
 
   const requests: sheets_v4.Schema$Request[] = [];
-  for (const title of [LOGS_SHEET, GOALS_SHEET, USAGE_SHEET, SAVED_FOODS_SHEET]) {
+  for (const title of [
+    LOGS_SHEET,
+    GOALS_SHEET,
+    USAGE_SHEET,
+    SAVED_FOODS_SHEET,
+    WEEKLY_REVIEWS_SHEET,
+  ]) {
     if (!existing.has(title)) {
       requests.push({ addSheet: { properties: { title } } });
     }
@@ -154,9 +182,16 @@ export async function ensureSheets(): Promise<void> {
   await ensureHeader(sheets, LOGS_SHEET, LOGS_HEADER);
   await ensureHeader(sheets, USAGE_SHEET, USAGE_HEADER);
   await ensureHeader(sheets, SAVED_FOODS_SHEET, SAVED_FOODS_HEADER);
+  await ensureHeader(sheets, WEEKLY_REVIEWS_SHEET, WEEKLY_REVIEWS_HEADER);
   await ensureGoalsSchema(sheets);
 }
 
+/**
+ * Writes the header row when the tab is empty, and extends it when columns have
+ * been *appended* to the schema (e.g. the later `fibre_g` column). Only ever
+ * appends at the end, so an existing header is always a prefix of `header` and
+ * rewriting row 1 leaves data rows aligned.
+ */
 async function ensureHeader(
   sheets: sheets_v4.Sheets,
   sheet: string,
@@ -167,7 +202,7 @@ async function ensureHeader(
     range: `${sheet}!1:1`,
   });
   const firstRow = res.data.values?.[0] ?? [];
-  if (firstRow.length === 0) {
+  if (firstRow.length === 0 || firstRow.length < header.length) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId(),
       range: `${sheet}!A1`,
@@ -183,7 +218,7 @@ export async function getLogs(): Promise<MealLog[]> {
   const sheets = getClient();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId(),
-    range: `${LOGS_SHEET}!A2:K`,
+    range: `${LOGS_SHEET}!A2:L`,
   });
   const rows = res.data.values ?? [];
   return rows
@@ -200,6 +235,8 @@ export async function getLogs(): Promise<MealLog[]> {
       fats_g: num(r[8]),
       cholesterol_mg: num(r[9]),
       location: String(r[10] ?? ""),
+      // Appended column — absent on rows written before fibre tracking → 0.
+      fibre_g: num(r[11]),
     }));
 }
 
@@ -208,7 +245,7 @@ export async function appendLog(log: MealLog): Promise<void> {
   const sheets = getClient();
   await sheets.spreadsheets.values.append({
     spreadsheetId: sheetId(),
-    range: `${LOGS_SHEET}!A:K`,
+    range: `${LOGS_SHEET}!A:L`,
     valueInputOption: "RAW",
     insertDataOption: "INSERT_ROWS",
     requestBody: {
@@ -225,6 +262,7 @@ export async function appendLog(log: MealLog): Promise<void> {
           log.fats_g,
           log.cholesterol_mg,
           log.location,
+          log.fibre_g,
         ],
       ],
     },
@@ -277,7 +315,7 @@ export async function getSavedFoods(): Promise<SavedFood[]> {
   const sheets = getClient();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId(),
-    range: `${SAVED_FOODS_SHEET}!A2:N`,
+    range: `${SAVED_FOODS_SHEET}!A2:O`,
   });
   const rows = res.data.values ?? [];
   return rows
@@ -297,6 +335,8 @@ export async function getSavedFoods(): Promise<SavedFood[]> {
       usage_count: num(r[11]),
       last_used_at: String(r[12] ?? ""),
       created_at: String(r[13] ?? ""),
+      // Appended column — absent on rows written before fibre tracking → 0.
+      fibre_g: num(r[14]),
     }));
 }
 
@@ -305,7 +345,7 @@ export async function appendSavedFood(food: SavedFood): Promise<void> {
   const sheets = getClient();
   await sheets.spreadsheets.values.append({
     spreadsheetId: sheetId(),
-    range: `${SAVED_FOODS_SHEET}!A:N`,
+    range: `${SAVED_FOODS_SHEET}!A:O`,
     valueInputOption: "RAW",
     insertDataOption: "INSERT_ROWS",
     requestBody: {
@@ -325,6 +365,7 @@ export async function appendSavedFood(food: SavedFood): Promise<void> {
           food.usage_count,
           food.last_used_at,
           food.created_at,
+          food.fibre_g,
         ],
       ],
     },
@@ -487,6 +528,7 @@ function parseGoalsRow(row: unknown[], idx: Record<string, number>): Goals {
     carbs_g: range("carbs_g"),
     fats_g: range("fats_g"),
     cholesterol_mg: range("cholesterol_mg"),
+    fibre_g: range("fibre_g"),
   };
 }
 
@@ -522,10 +564,13 @@ async function ensureGoalsSchema(sheets: sheets_v4.Sheets): Promise<void> {
     return;
   }
 
-  // Already on the new schema → nothing to do.
-  if (header.includes("calories_min")) return;
+  // Fully up to date (floor/ceiling schema *including* the fibre columns).
+  if (header.includes("fibre_g_min")) return;
 
-  // Legacy schema → migrate every data row into the new layout.
+  // Otherwise migrate every data row into the current layout. This covers both
+  // the legacy single-`target_*` schema and an earlier floor/ceiling schema that
+  // predates the fibre columns — `parseGoalsRow` reads by header name, so any
+  // missing macro simply parses as {0,0} ("no goal") and is written out aligned.
   const idx = headerIndex(header);
   const tsCol = idx["timestamp"] ?? 0;
   const dataRows = values.slice(1).filter((r) => r[tsCol]);
@@ -574,4 +619,138 @@ export async function appendGoals(goals: Goals): Promise<void> {
       values: [serializeGoalsRow(goals)],
     },
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Weekly reviews                                                      */
+/* ------------------------------------------------------------------ */
+
+/** Safe JSON.parse → fallback on any error (hand-edited cells, blanks). */
+function parseJson<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string" || !raw.trim()) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function parseWeeklyReviewRow(r: unknown[]): WeeklyReview {
+  return {
+    id: String(r[0] ?? ""),
+    week_start: String(r[1] ?? ""),
+    generated_at: String(r[2] ?? ""),
+    model: String(r[3] ?? ""),
+    headline: String(r[4] ?? ""),
+    body_markdown: String(r[5] ?? ""),
+    focus_headline: String(r[6] ?? ""),
+    focus_detail: String(r[7] ?? ""),
+    snippets: parseJson(r[8], [] as WeeklyReview["snippets"]),
+    focus_metric: parseJson(r[9], {
+      type: "none",
+      target: 0,
+      direction: "at_most",
+      unit: "",
+      label: "",
+    } as WeeklyReview["focus_metric"]),
+    proposed_goals: parseJson(r[10], null as WeeklyReview["proposed_goals"]),
+    goals_rationale: String(r[11] ?? ""),
+    stats: parseJson(r[12], null as unknown as WeeklyReview["stats"]),
+  };
+}
+
+function serializeWeeklyReviewRow(review: WeeklyReview): (string | number)[] {
+  return [
+    review.id,
+    review.week_start,
+    review.generated_at,
+    review.model,
+    review.headline,
+    review.body_markdown,
+    review.focus_headline,
+    review.focus_detail,
+    JSON.stringify(review.snippets ?? []),
+    JSON.stringify(review.focus_metric ?? {}),
+    JSON.stringify(review.proposed_goals ?? null),
+    review.goals_rationale,
+    JSON.stringify(review.stats ?? null),
+  ];
+}
+
+/** Reads every weekly review, newest week first. [] when Sheets is unconfigured. */
+export async function getWeeklyReviews(): Promise<WeeklyReview[]> {
+  if (!isSheetsConfigured()) return [];
+  const sheets = getClient();
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId(),
+    range: `${WEEKLY_REVIEWS_SHEET}!A2:M`,
+  });
+  const rows = res.data.values ?? [];
+  return rows
+    .filter((r) => r[1])
+    .map(parseWeeklyReviewRow)
+    .sort((a, b) => (a.week_start < b.week_start ? 1 : -1));
+}
+
+/** Reads the review for a given week (its Monday key), or null. */
+export async function getWeeklyReview(weekStart: string): Promise<WeeklyReview | null> {
+  const all = await getWeeklyReviews();
+  return all.find((r) => r.week_start === weekStart) ?? null;
+}
+
+/**
+ * Inserts or replaces the review for its `week_start` (one review per week, so
+ * regenerating overwrites in place rather than piling up rows).
+ */
+export async function upsertWeeklyReview(review: WeeklyReview): Promise<void> {
+  const sheets = getClient();
+  await ensureWeeklyReviewsTab(sheets);
+  const row = serializeWeeklyReviewRow(review);
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId(),
+    range: `${WEEKLY_REVIEWS_SHEET}!A2:B`,
+  });
+  const rows = res.data.values ?? [];
+  const idx = rows.findIndex((r) => String(r[1] ?? "") === review.week_start);
+
+  if (idx === -1) {
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: sheetId(),
+      range: `${WEEKLY_REVIEWS_SHEET}!A:M`,
+      valueInputOption: "RAW",
+      insertDataOption: "INSERT_ROWS",
+      requestBody: { values: [row] },
+    });
+    return;
+  }
+
+  const rowNumber = idx + 2; // header is row 1, data starts at row 2
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: sheetId(),
+    range: `${WEEKLY_REVIEWS_SHEET}!A${rowNumber}:M${rowNumber}`,
+    valueInputOption: "RAW",
+    requestBody: { values: [row] },
+  });
+}
+
+let weeklyReviewsTabReady = false;
+
+/** Creates the WeeklyReviews tab + header if missing. Cached per instance. */
+async function ensureWeeklyReviewsTab(sheets: sheets_v4.Sheets): Promise<void> {
+  if (weeklyReviewsTabReady) return;
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
+  const exists = (meta.data.sheets ?? []).some(
+    (s) => s.properties?.title === WEEKLY_REVIEWS_SHEET,
+  );
+  if (!exists) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: sheetId(),
+      requestBody: {
+        requests: [{ addSheet: { properties: { title: WEEKLY_REVIEWS_SHEET } } }],
+      },
+    });
+  }
+  await ensureHeader(sheets, WEEKLY_REVIEWS_SHEET, WEEKLY_REVIEWS_HEADER);
+  weeklyReviewsTabReady = true;
 }

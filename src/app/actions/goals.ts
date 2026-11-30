@@ -41,6 +41,7 @@ export async function saveGoals(input: GoalsInput): Promise<GoalsResult> {
     carbs_g: sanitizeRange(input.carbs_g),
     fats_g: sanitizeRange(input.fats_g),
     cholesterol_mg: sanitizeRange(input.cholesterol_mg),
+    fibre_g: sanitizeRange(input.fibre_g),
   };
 
   // A floor above a ceiling is contradictory — reject with a clear message.

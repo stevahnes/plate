@@ -19,6 +19,7 @@ const EMPTY_MACROS: FormState = {
   carbs_g: "",
   fats_g: "",
   cholesterol_mg: "",
+  fibre_g: "",
 };
 
 export function SavedFoodForm() {
@@ -55,6 +56,7 @@ export function SavedFoodForm() {
         carbs_g: Number(macros.carbs_g) || 0,
         fats_g: Number(macros.fats_g) || 0,
         cholesterol_mg: Number(macros.cholesterol_mg) || 0,
+        fibre_g: Number(macros.fibre_g) || 0,
       });
       if (res.ok) {
         setSaved(true);

@@ -130,22 +130,29 @@ export function MealLogger({
     setPhase("analyzing");
     setChat([]);
     startTransition(async () => {
-      const res = await analyzeMealImage(images.map((data) => ({ data })), notes);
-      if (res.ok && res.data) {
-        // Drinks aren't time-based, so honor that AI call; otherwise let the
-        // meal type follow the logged time until the user overrides it.
-        const aiDrinks = res.data.meal_type === "Drinks";
-        setMealTypeManual(aiDrinks);
-        setDraft({
-          ...res.data,
-          meal_type: aiDrinks
-            ? "Drinks"
-            : mealTypeForHour(hourFromLocal(loggedAt) ?? new Date().getHours()),
-          location,
-        });
-        setPhase("confirm");
-      } else {
-        setError(res.error ?? "Analysis failed.");
+      try {
+        const res = await analyzeMealImage(images.map((data) => ({ data })), notes);
+        if (res.ok && res.data) {
+          // Drinks aren't time-based, so honor that AI call; otherwise let the
+          // meal type follow the logged time until the user overrides it.
+          const aiDrinks = res.data.meal_type === "Drinks";
+          setMealTypeManual(aiDrinks);
+          setDraft({
+            ...res.data,
+            meal_type: aiDrinks
+              ? "Drinks"
+              : mealTypeForHour(hourFromLocal(loggedAt) ?? new Date().getHours()),
+            location,
+          });
+          setPhase("confirm");
+        } else {
+          setError(res.error ?? "Analysis failed.");
+          setPhase("input");
+        }
+      } catch (err) {
+        // Never strand the user on the spinner if the action throws.
+        console.error("analyzeMealImage failed", err);
+        setError(err instanceof Error ? err.message : "Analysis failed.");
         setPhase("input");
       }
     });
@@ -204,6 +211,7 @@ export function MealLogger({
           carbs_g: draft.carbs_g,
           fats_g: draft.fats_g,
           cholesterol_mg: draft.cholesterol_mg,
+          fibre_g: draft.fibre_g,
         },
         message,
         userNotes: notes,
@@ -227,46 +235,73 @@ export function MealLogger({
       setError("Please set the date and time for this meal.");
       return;
     }
-    startTransition(async () => {
-      const res = await saveLog({
-        meal_type: draft.meal_type,
-        description: draft.description,
-        calories: draft.calories,
-        protein_g: draft.protein_g,
-        carbs_g: draft.carbs_g,
-        fats_g: draft.fats_g,
-        cholesterol_mg: draft.cholesterol_mg,
-        location: draft.location,
-        timestamp: new Date(loggedAt).toISOString(),
-        // `loggedAt` is already device-local wall clock, so its date part *is*
-        // the local day key — no conversion needed.
-        date: loggedAt.slice(0, 10),
-      });
-      if (!res.ok) {
-        setError(res.error ?? "Failed to save.");
-        return;
-      }
+    // Validate the date *before* the transition: `new Date(bad).toISOString()`
+    // throws, and a throw inside the async transition would otherwise be
+    // swallowed — leaving the screen frozen with no feedback.
+    const when = new Date(loggedAt);
+    if (Number.isNaN(when.getTime())) {
+      setError("That date & time looks invalid — please re-enter it.");
+      return;
+    }
 
-      if (selectedFood) {
-        recordSavedFoodUsage(selectedFood.id);
-      } else if (saveAsFood && foodUnit.trim() && Number(foodQuantity) > 0) {
-        const saved = await createSavedFood({
-          name: foodName.trim() || draft.food_name.trim() || draft.description,
+    startTransition(async () => {
+      try {
+        const res = await saveLog({
           meal_type: draft.meal_type,
-          location: draft.location,
-          serving_unit: foodUnit.trim(),
-          serving_size: Number(foodQuantity),
+          description: draft.description,
           calories: draft.calories,
           protein_g: draft.protein_g,
           carbs_g: draft.carbs_g,
           fats_g: draft.fats_g,
           cholesterol_mg: draft.cholesterol_mg,
+          fibre_g: draft.fibre_g,
+          location: draft.location,
+          timestamp: when.toISOString(),
+          // `loggedAt` is already device-local wall clock, so its date part *is*
+          // the local day key — no conversion needed.
+          date: loggedAt.slice(0, 10),
         });
-        if (!saved.ok) console.error("createSavedFood failed", saved.error);
-      }
+        if (!res.ok) {
+          setError(res.error ?? "Failed to save.");
+          return;
+        }
 
-      router.push(returnTo);
-      router.refresh();
+        // Catalog bookkeeping is best-effort — it must never block the navigation
+        // or resurface as a save failure (the meal itself already saved).
+        if (selectedFood) {
+          void recordSavedFoodUsage(selectedFood.id);
+        } else if (saveAsFood && foodUnit.trim() && Number(foodQuantity) > 0) {
+          const saved = await createSavedFood({
+            name: foodName.trim() || draft.food_name.trim() || draft.description,
+            meal_type: draft.meal_type,
+            location: draft.location,
+            serving_unit: foodUnit.trim(),
+            serving_size: Number(foodQuantity),
+            calories: draft.calories,
+            protein_g: draft.protein_g,
+            carbs_g: draft.carbs_g,
+            fats_g: draft.fats_g,
+            cholesterol_mg: draft.cholesterol_mg,
+            fibre_g: draft.fibre_g,
+          });
+          if (!saved.ok) console.error("createSavedFood failed", saved.error);
+        }
+
+        // The meal is saved. Clear the form *before* navigating so that even if
+        // the client-side navigation is slow or a no-op, the user lands on a
+        // clean blank entry instead of the filled confirm screen — and can't
+        // accidentally double-save the same meal by tapping again.
+        reset();
+        router.push(returnTo);
+        router.refresh();
+      } catch (err) {
+        console.error("save meal failed", err);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Something went wrong saving your meal. Please try again.",
+        );
+      }
     });
   }
 
@@ -892,7 +927,7 @@ function AnalyzingState({ images }: { images: string[] }) {
         <Skeleton className="h-5 w-2/3" />
         <Skeleton className="h-10 w-full" />
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-          {Array.from({ length: 5 }).map((_, i) => (
+          {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="space-y-2">
               <Skeleton className="h-4 w-1/2" />
               <Skeleton className="h-10 w-full" />

@@ -35,6 +35,7 @@ export async function createSavedFood(input: {
   carbs_g: number;
   fats_g: number;
   cholesterol_mg: number;
+  fibre_g: number;
 }): Promise<SavedFoodResult> {
   const name = input.name.trim();
   const servingUnit = input.serving_unit.trim();
@@ -54,6 +55,7 @@ export async function createSavedFood(input: {
     carbs_g: Math.max(0, input.carbs_g),
     fats_g: Math.max(0, input.fats_g),
     cholesterol_mg: Math.max(0, input.cholesterol_mg),
+    fibre_g: Math.max(0, input.fibre_g),
     usage_count: 0,
     last_used_at: "",
     created_at: new Date().toISOString(),

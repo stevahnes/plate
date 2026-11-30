@@ -39,6 +39,7 @@
   --carbs: oklch(0.75 0.16 80);
   --fats: oklch(0.7 0.17 320);
   --cholesterol: oklch(0.62 0.16 150);
+  --fibre: oklch(0.6 0.13 190);
 }
 
 .dark {
@@ -75,6 +76,7 @@
   --carbs: oklch(0.8 0.15 80);
   --fats: oklch(0.74 0.16 320);
   --cholesterol: oklch(0.68 0.16 150);
+  --fibre: oklch(0.7 0.12 190);
 }
 
 @theme inline {
@@ -103,6 +105,7 @@
   --color-carbs: var(--carbs);
   --color-fats: var(--fats);
   --color-cholesterol: var(--cholesterol);
+  --color-fibre: var(--fibre);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

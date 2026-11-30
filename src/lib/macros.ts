@@ -60,6 +60,14 @@ export const MACROS: MacroMeta[] = [
     unit: "mg",
     color: "var(--cholesterol)",
   },
+  {
+    key: "fibre_g",
+    kind: "floor",
+    label: "Fibre",
+    short: "Fibre",
+    unit: "g",
+    color: "var(--fibre)",
+  },
 ];
 
 export const MACRO_BY_KEY = Object.fromEntries(MACROS.map((m) => [m.key, m])) as Record<

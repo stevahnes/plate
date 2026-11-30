@@ -16,17 +16,20 @@ interface Template {
   carbs_g: number;
   fats_g: number;
   cholesterol_mg: number;
+  fibre_g: number;
 }
 
 const TEMPLATES: Template[] = [
-  { type: "Breakfast", hour: 8, description: "Greek yogurt with granola and berries", location: "Home", calories: 320, protein_g: 22, carbs_g: 40, fats_g: 8, cholesterol_mg: 15 },
-  { type: "Breakfast", hour: 8, description: "Two scrambled eggs, avocado toast", location: "Home", calories: 430, protein_g: 20, carbs_g: 30, fats_g: 26, cholesterol_mg: 370 },
-  { type: "Lunch", hour: 13, description: "Grilled chicken Caesar salad", location: "Cafe", calories: 540, protein_g: 42, carbs_g: 20, fats_g: 32, cholesterol_mg: 105 },
-  { type: "Lunch", hour: 13, description: "Chicken pho with herbs", location: "Pho House", calories: 480, protein_g: 35, carbs_g: 55, fats_g: 10, cholesterol_mg: 70 },
-  { type: "Dinner", hour: 19, description: "Salmon, quinoa, roasted veggies", location: "Home", calories: 620, protein_g: 44, carbs_g: 45, fats_g: 28, cholesterol_mg: 95 },
-  { type: "Dinner", hour: 20, description: "Beef stir-fry with rice", location: "Home", calories: 700, protein_g: 38, carbs_g: 70, fats_g: 26, cholesterol_mg: 110 },
-  { type: "Snack", hour: 16, description: "Protein shake and a banana", location: "Gym", calories: 240, protein_g: 28, carbs_g: 25, fats_g: 3, cholesterol_mg: 10 },
-  { type: "Snack", hour: 16, description: "Handful of almonds", location: "Office", calories: 170, protein_g: 6, carbs_g: 6, fats_g: 15, cholesterol_mg: 0 },
+  { type: "Breakfast", hour: 8, description: "Greek yogurt with granola and berries", location: "Home", calories: 320, protein_g: 22, carbs_g: 40, fats_g: 8, cholesterol_mg: 15, fibre_g: 6 },
+  { type: "Breakfast", hour: 8, description: "Two scrambled eggs, avocado toast", location: "Home", calories: 430, protein_g: 20, carbs_g: 30, fats_g: 26, cholesterol_mg: 370, fibre_g: 8 },
+  { type: "Lunch", hour: 13, description: "Grilled chicken Caesar salad", location: "Cafe", calories: 540, protein_g: 42, carbs_g: 20, fats_g: 32, cholesterol_mg: 105, fibre_g: 5 },
+  { type: "Lunch", hour: 13, description: "Chicken pho with herbs", location: "Pho House", calories: 480, protein_g: 35, carbs_g: 55, fats_g: 10, cholesterol_mg: 70, fibre_g: 4 },
+  { type: "Dinner", hour: 19, description: "Salmon, quinoa, roasted veggies", location: "Home", calories: 620, protein_g: 44, carbs_g: 45, fats_g: 28, cholesterol_mg: 95, fibre_g: 9 },
+  { type: "Dinner", hour: 20, description: "Beef stir-fry with rice", location: "Home", calories: 700, protein_g: 38, carbs_g: 70, fats_g: 26, cholesterol_mg: 110, fibre_g: 6 },
+  { type: "Snack", hour: 16, description: "Protein shake and a banana", location: "Gym", calories: 240, protein_g: 28, carbs_g: 25, fats_g: 3, cholesterol_mg: 10, fibre_g: 3 },
+  { type: "Snack", hour: 16, description: "Handful of almonds", location: "Office", calories: 170, protein_g: 6, carbs_g: 6, fats_g: 15, cholesterol_mg: 0, fibre_g: 3 },
+  { type: "Snack", hour: 15, description: "Dark chocolate and a flat white", location: "Cafe", calories: 260, protein_g: 6, carbs_g: 26, fats_g: 15, cholesterol_mg: 12, fibre_g: 2 },
+  { type: "Drinks", hour: 21, description: "Glass of red wine", location: "Home", calories: 125, protein_g: 0, carbs_g: 4, fats_g: 0, cholesterol_mg: 0, fibre_g: 0 },
 ];
 
 function jitter(value: number, pct = 0.12): number {
@@ -74,6 +77,7 @@ export async function POST() {
           carbs_g: jitter(t.carbs_g),
           fats_g: jitter(t.fats_g),
           cholesterol_mg: jitter(t.cholesterol_mg),
+          fibre_g: jitter(t.fibre_g),
           location: t.location,
         };
         await appendLog(log);
