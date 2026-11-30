@@ -186,6 +186,13 @@ function averageOf(days: MacroTotals[]): MacroTotals {
   };
 }
 
+export interface FocusContributor {
+  /** The logged item's description, e.g. "Glass of red wine". */
+  label: string;
+  /** Short context, e.g. "Sat · 125 kcal". */
+  detail: string;
+}
+
 export interface FocusProgress {
   type: WeeklyFocusMetric["type"];
   label: string;
@@ -197,6 +204,11 @@ export interface FocusProgress {
   ratio: number;
   status: "good" | "warn" | "bad" | "neutral";
   caption: string;
+  /**
+   * The specific logged items driving the count — populated for `extras_count`
+   * (the discrete items that moved the counter), empty for average-based metrics.
+   */
+  contributors: FocusContributor[];
 }
 
 /**
@@ -211,8 +223,27 @@ export function evaluateFocusMetric(
   if (metric.type === "none") return null;
 
   let current = 0;
+  let contributors: FocusContributor[] = [];
   if (metric.type === "extras_count") {
-    current = weekLogs.filter(isExtra).length;
+    const extras = weekLogs.filter(isExtra);
+    current = extras.length;
+    // Name the items that moved the counter, biggest first (same ordering the
+    // weekly review uses), so the dashboard can show *what* the extras were.
+    contributors = extras
+      .map((l) => {
+        const day = keyToUTCDate(dayKeyForLog(l, tz)).toLocaleDateString("en-US", {
+          weekday: "short",
+          timeZone: "UTC",
+        });
+        const kcal = Math.round(l.calories);
+        return {
+          label: l.description,
+          detail: kcal > 0 ? `${day} · ${kcal} kcal` : day,
+          _kcal: kcal,
+        };
+      })
+      .sort((a, b) => b._kcal - a._kcal)
+      .map(({ label, detail }) => ({ label, detail }));
   } else {
     // Per-day averages over logged days so far this week.
     const byDay = new Map<string, MealLog[]>();
@@ -260,5 +291,6 @@ export function evaluateFocusMetric(
     ratio,
     status,
     caption,
+    contributors,
   };
 }

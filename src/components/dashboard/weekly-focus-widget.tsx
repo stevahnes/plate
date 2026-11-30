@@ -15,6 +15,9 @@ import {
 import { cn } from "@/lib/utils";
 import type { MealLog, WeeklyReview } from "@/lib/types";
 
+/** How many individual extras to list before collapsing into "+N more". */
+const MAX_CONTRIBUTORS = 5;
+
 const STATUS_BAR: Record<FocusProgress["status"], string> = {
   good: "bg-primary",
   warn: "bg-amber-500",
@@ -103,19 +106,53 @@ export function WeeklyFocusWidget({
         </Link>
 
         {progress ? (
-          <div className="space-y-1.5">
-            <div className="flex items-baseline justify-between gap-2 text-sm">
-              <span className="text-muted-foreground">{progress.label}</span>
-              <span className={cn("font-semibold tabular-nums", STATUS_TEXT[progress.status])}>
-                {progress.caption}
-              </span>
+          <div className="space-y-2.5">
+            <div className="space-y-1.5">
+              <div className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="text-muted-foreground">{progress.label}</span>
+                <span className={cn("font-semibold tabular-nums", STATUS_TEXT[progress.status])}>
+                  {progress.caption}
+                </span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className={cn("h-full rounded-full transition-all", STATUS_BAR[progress.status])}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
             </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className={cn("h-full rounded-full transition-all", STATUS_BAR[progress.status])}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
+
+            {/* What moved the counter — the specific extras logged this week. */}
+            {progress.type === "extras_count" &&
+              (progress.contributors.length > 0 ? (
+                <ul className="space-y-1 border-t pt-2">
+                  {progress.contributors.slice(0, MAX_CONTRIBUTORS).map((c, i) => (
+                    <li key={i} className="flex items-baseline justify-between gap-2 text-xs">
+                      <span className="flex min-w-0 items-baseline gap-1.5">
+                        <span
+                          className={cn(
+                            "size-1.5 shrink-0 translate-y-[-1px] rounded-full",
+                            STATUS_BAR[progress.status],
+                          )}
+                        />
+                        <span className="truncate">{c.label}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        {c.detail}
+                      </span>
+                    </li>
+                  ))}
+                  {progress.contributors.length > MAX_CONTRIBUTORS && (
+                    <li className="pl-3 text-xs text-muted-foreground">
+                      +{progress.contributors.length - MAX_CONTRIBUTORS} more
+                    </li>
+                  )}
+                </ul>
+              ) : (
+                <p className="border-t pt-2 text-xs text-muted-foreground">
+                  No extras logged yet this week — nice.
+                </p>
+              ))}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{review.focus_detail}</p>
