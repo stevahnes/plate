@@ -239,6 +239,13 @@ export interface WeeklyReview {
   model: string;
   headline: string;
   snippets: WeeklySnippet[];
+  /** 2–4 short, concrete wins. */
+  wins: string[];
+  /** 2–4 things that cost calories/fat this week, each a short item + its cost. */
+  watch_outs: WeeklyWatchOut[];
+  /** One short line on fibre / cholesterol / the week's trend. May be empty. */
+  note: string;
+  /** @deprecated Legacy long-form prose — kept so older stored reviews still render. */
   body_markdown: string;
   focus_headline: string;
   focus_detail: string;
@@ -247,6 +254,13 @@ export interface WeeklyReview {
   proposed_goals: Goals | null;
   goals_rationale: string;
   stats: WeeklyStats;
+}
+
+export interface WeeklyWatchOut {
+  /** The meal/item, kept short, e.g. "Saturday's BBQ pork". */
+  item: string;
+  /** Its cost, e.g. "870 kcal · 74g fat". */
+  note: string;
 }
 
 const goalRangeSchema = z.object({
@@ -276,12 +290,28 @@ export const weeklyReviewSchema = z.object({
       }),
     )
     .describe("Exactly 3–5 TL;DR cards shown at the top (no more than five)."),
-  body_markdown: z
+  wins: z
+    .array(z.string())
+    .describe(
+      "2–4 short wins — what went well this week. Each a punchy fragment under ~10 words " +
+        "(e.g. 'Protein hit 130g+ every day', 'No desserts Mon–Thu'). No full sentences, no fluff.",
+    ),
+  watch_outs: z
+    .array(
+      z.object({
+        item: z.string().describe("The meal/item that cost you, short — e.g. \"Saturday's BBQ pork\"."),
+        note: z.string().describe("Its cost, e.g. '870 kcal · 74g fat'. Use the provided figures."),
+      }),
+    )
+    .describe(
+      "2–4 specific things that held you back, biggest first. Name the actual meal/item from the " +
+        "data with its cost. No generic advice here.",
+    ),
+  note: z
     .string()
     .describe(
-      "The full analysis in markdown with these sections (use ## headings): " +
-        "'What went well', 'What held you back' (name specific meals with their kcal from the provided data), " +
-        "'Fibre & cholesterol', and 'This week's focus'. Warm, specific, nutritionist voice.",
+      "At most ONE short sentence on fibre, cholesterol, or the overall trend — the single most " +
+        "useful aside. Empty string if nothing stands out. Do NOT restate the numbers already in the snippets.",
     ),
   focus_headline: z.string().describe("The single focus for the coming week, as a short imperative."),
   focus_detail: z.string().describe("1-3 sentences explaining the focus and how to apply it."),

@@ -101,6 +101,8 @@ const WEEKLY_REVIEWS_HEADER = [
   "proposed_goals_json",
   "goals_rationale",
   "stats_json",
+  // Appended later: structured { wins, watch_outs, note } for the concise recap.
+  "body_json",
 ];
 
 /** True when the service account + spreadsheet env vars are present. */
@@ -656,6 +658,11 @@ function parseWeeklyReviewRow(r: unknown[]): WeeklyReview {
     proposed_goals: parseJson(r[10], null as WeeklyReview["proposed_goals"]),
     goals_rationale: String(r[11] ?? ""),
     stats: parseJson(r[12], null as unknown as WeeklyReview["stats"]),
+    ...parseJson(r[13], {
+      wins: [] as string[],
+      watch_outs: [] as WeeklyReview["watch_outs"],
+      note: "",
+    }),
   };
 }
 
@@ -674,18 +681,45 @@ function serializeWeeklyReviewRow(review: WeeklyReview): (string | number)[] {
     JSON.stringify(review.proposed_goals ?? null),
     review.goals_rationale,
     JSON.stringify(review.stats ?? null),
+    JSON.stringify({
+      wins: review.wins ?? [],
+      watch_outs: review.watch_outs ?? [],
+      note: review.note ?? "",
+    }),
   ];
 }
 
-/** Reads every weekly review, newest week first. [] when Sheets is unconfigured. */
+/** True for the Sheets API error raised when a tab/range doesn't exist yet. */
+function isMissingRangeError(err: unknown): boolean {
+  const candidates = [
+    (err as { message?: string })?.message,
+    (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
+      ?.error?.message,
+  ];
+  return candidates.some(
+    (m) => typeof m === "string" && m.includes("Unable to parse range"),
+  );
+}
+
+/**
+ * Reads every weekly review, newest week first. Returns [] when Sheets is
+ * unconfigured — or when the `WeeklyReviews` tab doesn't exist yet (created
+ * lazily on the first review), so a missing range means "no reviews".
+ */
 export async function getWeeklyReviews(): Promise<WeeklyReview[]> {
   if (!isSheetsConfigured()) return [];
   const sheets = getClient();
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId: sheetId(),
-    range: `${WEEKLY_REVIEWS_SHEET}!A2:M`,
-  });
-  const rows = res.data.values ?? [];
+  let rows: unknown[][];
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId(),
+      range: `${WEEKLY_REVIEWS_SHEET}!A2:N`,
+    });
+    rows = res.data.values ?? [];
+  } catch (err) {
+    if (isMissingRangeError(err)) return [];
+    throw err;
+  }
   return rows
     .filter((r) => r[1])
     .map(parseWeeklyReviewRow)
@@ -717,7 +751,7 @@ export async function upsertWeeklyReview(review: WeeklyReview): Promise<void> {
   if (idx === -1) {
     await sheets.spreadsheets.values.append({
       spreadsheetId: sheetId(),
-      range: `${WEEKLY_REVIEWS_SHEET}!A:M`,
+      range: `${WEEKLY_REVIEWS_SHEET}!A:N`,
       valueInputOption: "RAW",
       insertDataOption: "INSERT_ROWS",
       requestBody: { values: [row] },
@@ -728,7 +762,7 @@ export async function upsertWeeklyReview(review: WeeklyReview): Promise<void> {
   const rowNumber = idx + 2; // header is row 1, data starts at row 2
   await sheets.spreadsheets.values.update({
     spreadsheetId: sheetId(),
-    range: `${WEEKLY_REVIEWS_SHEET}!A${rowNumber}:M${rowNumber}`,
+    range: `${WEEKLY_REVIEWS_SHEET}!A${rowNumber}:N${rowNumber}`,
     valueInputOption: "RAW",
     requestBody: { values: [row] },
   });

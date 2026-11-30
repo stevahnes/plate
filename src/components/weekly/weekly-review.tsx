@@ -5,6 +5,7 @@ import { useIsClient } from "@/components/client-only";
 import {
   CalendarRange,
   Check,
+  ChevronDown,
   Loader2,
   RefreshCw,
   Sparkles,
@@ -264,19 +265,80 @@ function ReviewContent({
         />
       )}
 
-      {/* Full analysis */}
+      {/* Concise recap — wins, what cost you, one note */}
+      <Recap review={review} />
+
+      {/* Deterministic daily table (collapsed by default to keep the recap short) */}
+      {review.stats && <DailyTable stats={review.stats} />}
+    </div>
+  );
+}
+
+function Recap({ review }: { review: WeeklyReview }) {
+  const hasStructured =
+    review.wins.length > 0 || review.watch_outs.length > 0 || Boolean(review.note);
+
+  // Older reviews were stored as long-form markdown — fall back to that.
+  if (!hasStructured) {
+    if (!review.body_markdown) return null;
+    return (
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Full review</CardTitle>
+          <CardTitle className="text-base">Recap</CardTitle>
         </CardHeader>
         <CardContent>
           <Markdown>{review.body_markdown}</Markdown>
         </CardContent>
       </Card>
+    );
+  }
 
-      {/* Deterministic daily table */}
-      {review.stats && <DailyTable stats={review.stats} />}
-    </div>
+  return (
+    <Card>
+      <CardContent className="space-y-4 p-5">
+        {review.wins.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              What went well
+            </p>
+            <ul className="space-y-1.5">
+              {review.wins.map((w, i) => (
+                <li key={i} className="flex items-start gap-2 text-sm">
+                  <Check className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>{w}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {review.watch_outs.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              What cost you
+            </p>
+            <ul className="space-y-1.5">
+              {review.watch_outs.map((w, i) => (
+                <li key={i} className="flex items-start justify-between gap-3 text-sm">
+                  <span className="flex min-w-0 items-start gap-2">
+                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warn" />
+                    <span className="min-w-0">{w.item}</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">{w.note}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {review.note && (
+          <p className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
+            <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
+            <span>{review.note}</span>
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -365,12 +427,14 @@ function ProposedGoals({
 function DailyTable({ stats }: { stats: WeeklyStats }) {
   return (
     <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Daily breakdown</CardTitle>
-      </CardHeader>
-      <CardContent className="px-0">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[460px] text-sm">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between p-5 [&::-webkit-details-marker]:hidden">
+          <span className="text-base font-semibold">Daily breakdown</span>
+          <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="px-0 pb-2">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[460px] text-sm">
             <thead>
               <tr className="border-b text-xs text-muted-foreground">
                 <th className="px-4 py-2 text-left font-medium">Day</th>
@@ -401,9 +465,10 @@ function DailyTable({ stats }: { stats: WeeklyStats }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+            </table>
+          </div>
         </div>
-      </CardContent>
+      </details>
     </Card>
   );
 }
