@@ -28,7 +28,7 @@ export function AppShell({
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r bg-card p-4 lg:flex">
         <Link href="/" className="mb-6 flex items-center gap-2 px-2">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <span className="bg-brand shadow-glow flex size-9 items-center justify-center rounded-lg text-primary-foreground">
             <Salad className="size-5" />
           </span>
           <div className="leading-tight">
@@ -67,7 +67,7 @@ export function AppShell({
         {/* Mobile top bar with sticky Quick Log CTA */}
         <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background/90 px-4 py-3 backdrop-blur lg:hidden">
           <Link href="/" className="flex items-center gap-2">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <span className="bg-brand shadow-glow flex size-8 items-center justify-center rounded-lg text-primary-foreground">
               <Salad className="size-[18px]" />
             </span>
             <span className="font-semibold">Plate</span>

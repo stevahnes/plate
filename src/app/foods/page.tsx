@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { ChevronLeft, Utensils } from "lucide-react";
@@ -7,7 +8,9 @@ import { ErrorBanner } from "@/components/error-banner";
 import { MacroPills } from "@/components/macro-pills";
 import { DeleteFoodButton } from "@/components/foods/delete-food-button";
 import { SavedFoodForm } from "@/components/foods/saved-food-form";
-import { getSavedFoods, isSheetsConfigured } from "@/lib/sheets";
+import { Skeleton } from "@/components/ui/skeleton";
+import { loadSavedFoods } from "@/lib/data";
+import { isSheetsConfigured } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import { safeInternalPath } from "@/lib/utils";
 import type { SavedFood } from "@/lib/types";
@@ -30,20 +33,6 @@ export default async function FoodsPage({
   const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
   const isEditor = role === null || role === "edit";
 
-  const configured = isSheetsConfigured();
-  let foods: SavedFood[] = [];
-  let error: string | null = null;
-  if (configured) {
-    try {
-      foods = await getSavedFoods();
-    } catch (err) {
-      error = err instanceof Error ? err.message : "Failed to read from Google Sheets.";
-    }
-  }
-  const sorted = [...foods].sort(
-    (a, b) => b.usage_count - a.usage_count || a.name.localeCompare(b.name),
-  );
-
   return (
     <div className="mx-auto max-w-xl space-y-5">
       <Link
@@ -54,8 +43,10 @@ export default async function FoodsPage({
         Back
       </Link>
 
-      <ConfigBanner configured={configured} />
-      <ErrorBanner error={error} />
+      <ConfigBanner configured={isSheetsConfigured()} />
+      <Suspense fallback={null}>
+        <FoodsErrorBanner />
+      </Suspense>
 
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
@@ -67,23 +58,9 @@ export default async function FoodsPage({
         </p>
       </header>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Saved foods</CardTitle>
-          <CardDescription>
-            {sorted.length > 0
-              ? `${sorted.length} saved`
-              : "None yet — add one below, or save one from the AI confirm screen next time you log a meal."}
-          </CardDescription>
-        </CardHeader>
-        {sorted.length > 0 && (
-          <CardContent className="space-y-2.5">
-            {sorted.map((food) => (
-              <FoodCard key={food.id} food={food} isEditor={isEditor} />
-            ))}
-          </CardContent>
-        )}
-      </Card>
+      <Suspense fallback={<SavedFoodsSkeleton />}>
+        <SavedFoodsSection isEditor={isEditor} />
+      </Suspense>
 
       {isEditor ? (
         <Card>
@@ -103,6 +80,54 @@ export default async function FoodsPage({
         </p>
       )}
     </div>
+  );
+}
+
+async function FoodsErrorBanner() {
+  const { error } = await loadSavedFoods();
+  return error ? <ErrorBanner error={error} /> : null;
+}
+
+async function SavedFoodsSection({ isEditor }: { isEditor: boolean }) {
+  const { foods } = await loadSavedFoods();
+  const sorted = [...foods].sort(
+    (a, b) => b.usage_count - a.usage_count || a.name.localeCompare(b.name),
+  );
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Saved foods</CardTitle>
+        <CardDescription>
+          {sorted.length > 0
+            ? `${sorted.length} saved`
+            : "None yet — add one below, or save one from the AI confirm screen next time you log a meal."}
+        </CardDescription>
+      </CardHeader>
+      {sorted.length > 0 && (
+        <CardContent className="space-y-2.5">
+          {sorted.map((food) => (
+            <FoodCard key={food.id} food={food} isEditor={isEditor} />
+          ))}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+function SavedFoodsSkeleton() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Saved foods</CardTitle>
+        <CardDescription>Loading…</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2.5">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-20 w-full rounded-lg" />
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 

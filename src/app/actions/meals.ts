@@ -1,11 +1,12 @@
 "use server";
 
 import { randomUUID } from "crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { generateObject } from "ai";
 import { mealModel, mealProviderOptions, isAIConfigured, recordModelUsage } from "@/lib/ai";
 import { appendLog, deleteLog } from "@/lib/sheets";
+import { SHEETS_TAGS } from "@/lib/queries";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
 async function assertEditRole(): Promise<void> {
@@ -279,6 +280,7 @@ export async function saveLog(input: {
 
   try {
     await appendLog(log);
+    updateTag(SHEETS_TAGS.logs);
     revalidatePath("/");
     revalidatePath("/log");
     revalidatePath("/trends");
@@ -300,6 +302,7 @@ export async function removeLog(id: string): Promise<SaveResult> {
   try {
     await assertEditRole();
     await deleteLog(id);
+    updateTag(SHEETS_TAGS.logs);
     revalidatePath("/");
     revalidatePath("/log");
     revalidatePath("/trends");

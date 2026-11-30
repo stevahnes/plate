@@ -1,12 +1,14 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { ChevronLeft, Utensils } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MealLogger } from "@/components/add/meal-logger";
+import { Skeleton } from "@/components/ui/skeleton";
 import { isAIConfigured } from "@/lib/ai";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
-import { getSavedFoods, isSheetsConfigured } from "@/lib/sheets";
+import { loadSavedFoods } from "@/lib/data";
 import { safeInternalPath } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -28,8 +30,6 @@ export default async function AddPage({
   const { from } = await searchParams;
   const candidate = safeInternalPath(from, "/log");
   const returnTo = candidate.startsWith("/add") ? "/log" : candidate;
-
-  const savedFoods = isSheetsConfigured() ? await getSavedFoods().catch(() => []) : [];
 
   return (
     <div className="mx-auto max-w-xl space-y-5">
@@ -65,13 +65,38 @@ export default async function AddPage({
           <CardTitle className="text-base">New entry</CardTitle>
         </CardHeader>
         <CardContent>
-          <MealLogger
-            aiEnabled={isAIConfigured()}
-            savedFoods={savedFoods}
-            returnTo={returnTo}
-          />
+          <Suspense fallback={<MealLoggerSkeleton />}>
+            <LoggerSection aiEnabled={isAIConfigured()} returnTo={returnTo} />
+          </Suspense>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+async function LoggerSection({
+  aiEnabled,
+  returnTo,
+}: {
+  aiEnabled: boolean;
+  returnTo: string;
+}) {
+  // Saved foods only feed the "Frequent" tab; streaming them keeps the shell and
+  // the photo flow responsive while the catalog loads.
+  const { foods } = await loadSavedFoods();
+  return <MealLogger aiEnabled={aiEnabled} savedFoods={foods} returnTo={returnTo} />;
+}
+
+function MealLoggerSkeleton() {
+  return (
+    <div className="space-y-5">
+      <Skeleton className="h-10 w-full rounded-lg" />
+      <div className="grid grid-cols-2 gap-3">
+        <Skeleton className="h-28 rounded-xl" />
+        <Skeleton className="h-28 rounded-xl" />
+      </div>
+      <Skeleton className="h-24 w-full rounded-md" />
+      <Skeleton className="h-12 w-full rounded-lg" />
     </div>
   );
 }

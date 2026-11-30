@@ -1,9 +1,10 @@
 "use server";
 
 import { randomUUID } from "crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { appendSavedFood, deleteSavedFood, touchSavedFoodUsage } from "@/lib/sheets";
+import { SHEETS_TAGS } from "@/lib/queries";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import type { MealType, SavedFood } from "@/lib/types";
 
@@ -64,6 +65,7 @@ export async function createSavedFood(input: {
   try {
     await assertEditRole();
     await appendSavedFood(food);
+    updateTag(SHEETS_TAGS.savedFoods);
     revalidatePath("/add");
     revalidatePath("/foods");
     return { ok: true };
@@ -81,6 +83,7 @@ export async function removeSavedFood(id: string): Promise<SavedFoodResult> {
   try {
     await assertEditRole();
     await deleteSavedFood(id);
+    updateTag(SHEETS_TAGS.savedFoods);
     revalidatePath("/add");
     revalidatePath("/foods");
     return { ok: true };
@@ -100,6 +103,7 @@ export async function removeSavedFood(id: string): Promise<SavedFoodResult> {
 export async function recordSavedFoodUsage(id: string): Promise<void> {
   try {
     await touchSavedFoodUsage(id);
+    updateTag(SHEETS_TAGS.savedFoods);
   } catch (err) {
     console.error("recordSavedFoodUsage failed", err);
   }

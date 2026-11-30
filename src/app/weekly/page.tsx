@@ -1,10 +1,11 @@
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { CalendarRange } from "lucide-react";
 import { ConfigBanner } from "@/components/config-banner";
 import { ErrorBanner } from "@/components/error-banner";
-import { WeeklyReviewView } from "@/components/weekly/weekly-review";
-import { loadData } from "@/lib/data";
-import { getWeeklyReviews } from "@/lib/sheets";
+import { WeeklyReviewView, ReviewSkeleton } from "@/components/weekly/weekly-review";
+import { loadWeekly } from "@/lib/data";
+import { isSheetsConfigured } from "@/lib/sheets";
 import { isAIConfigured } from "@/lib/ai";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
@@ -15,13 +16,12 @@ export default async function WeeklyPage() {
   const role = await getSessionRole(store.get(AUTH_COOKIE)?.value);
   const isEditor = role === null || role === "edit";
 
-  const { goals, configured, error } = await loadData();
-  const reviews = configured ? await getWeeklyReviews().catch(() => []) : [];
-
   return (
     <div className="space-y-6">
-      <ConfigBanner configured={configured} />
-      <ErrorBanner error={error} />
+      <ConfigBanner configured={isSheetsConfigured()} />
+      <Suspense fallback={null}>
+        <WeeklyErrorBanner />
+      </Suspense>
 
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
@@ -33,12 +33,32 @@ export default async function WeeklyPage() {
         </p>
       </header>
 
-      <WeeklyReviewView
-        reviews={reviews}
-        goals={goals}
-        isEditor={isEditor}
-        aiConfigured={isAIConfigured()}
-      />
+      <Suspense fallback={<ReviewSkeleton />}>
+        <WeeklySection isEditor={isEditor} aiConfigured={isAIConfigured()} />
+      </Suspense>
     </div>
+  );
+}
+
+async function WeeklyErrorBanner() {
+  const { error } = await loadWeekly();
+  return error ? <ErrorBanner error={error} /> : null;
+}
+
+async function WeeklySection({
+  isEditor,
+  aiConfigured,
+}: {
+  isEditor: boolean;
+  aiConfigured: boolean;
+}) {
+  const { goals, reviews } = await loadWeekly();
+  return (
+    <WeeklyReviewView
+      reviews={reviews}
+      goals={goals}
+      isEditor={isEditor}
+      aiConfigured={aiConfigured}
+    />
   );
 }

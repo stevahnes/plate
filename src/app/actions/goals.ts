@@ -1,8 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { appendGoals } from "@/lib/sheets";
+import { SHEETS_TAGS } from "@/lib/queries";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import { MACROS } from "@/lib/macros";
 import type { GoalRange, Goals, MacroKey } from "@/lib/types";
@@ -58,6 +59,7 @@ export async function saveGoals(input: GoalsInput): Promise<GoalsResult> {
   try {
     await assertEditRole();
     await appendGoals(goals);
+    updateTag(SHEETS_TAGS.goals);
     revalidatePath("/");
     revalidatePath("/goals");
     revalidatePath("/trends");

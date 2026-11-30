@@ -133,7 +133,7 @@ export function SuggestionWidget() {
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         {result ? (
-          <div className="space-y-2 rounded-lg bg-primary/5 p-3">
+          <div className="bg-brand-soft space-y-2 rounded-lg border border-primary/20 p-3">
             <div className="flex items-center gap-2">
               <Sparkles className="size-4 shrink-0 text-primary" />
               <p className="text-sm font-semibold">{result.headline}</p>

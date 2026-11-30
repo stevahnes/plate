@@ -41,7 +41,7 @@ function formatWeekRange(weekStart: string): string {
 
 const SNIPPET_STATUS: Record<WeeklySnippet["status"], string> = {
   good: "text-primary",
-  warn: "text-amber-600 dark:text-amber-400",
+  warn: "text-warn",
   bad: "text-destructive",
   neutral: "text-muted-foreground",
 };
@@ -201,7 +201,7 @@ function ReviewContent({
   return (
     <div className="space-y-6">
       {/* TL;DR — headline + snippet cards */}
-      <div className="rounded-xl border bg-primary/5 p-4">
+      <div className="bg-brand-soft shadow-glow rounded-xl border border-primary/20 p-4">
         <div className="flex items-start gap-2">
           <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" />
           <p className="text-base font-semibold leading-snug">{review.headline}</p>
@@ -227,7 +227,7 @@ function ReviewContent({
       )}
 
       {/* This week's focus */}
-      <Card className="border-primary/30">
+      <Card className="bg-brand-soft border-primary/30">
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
             <Target className="size-4 text-primary" />
@@ -316,7 +316,7 @@ function ProposedGoals({
   }
 
   return (
-    <Card className="border-amber-500/40">
+    <Card className="border-warn/40">
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Suggested target update</CardTitle>
       </CardHeader>
@@ -417,7 +417,7 @@ function EmptyState({ title, body }: { title: string; body: string }) {
   );
 }
 
-function ReviewSkeleton() {
+export function ReviewSkeleton() {
   return (
     <div className="space-y-6">
       <div className="h-20 w-full animate-pulse rounded-xl bg-muted" />

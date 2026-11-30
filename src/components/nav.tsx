@@ -161,7 +161,7 @@ export function MobileNav({ isEditor }: { isEditor: boolean }) {
           type="button"
           onClick={() => router.push(addMealHref())}
           aria-label="Log a meal"
-          className="mx-auto -mt-5 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform active:scale-95"
+          className="bg-brand glow-pulse mx-auto -mt-5 flex size-14 items-center justify-center rounded-full text-primary-foreground shadow-glow transition-transform active:scale-95"
         >
           <Plus className="size-7" />
         </button>

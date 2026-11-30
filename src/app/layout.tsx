@@ -9,11 +9,13 @@ import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+  display: "swap",
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -31,8 +33,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   // Follows the OS scheme for the browser/PWA status-bar tint.
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#16a34a" },
-    { media: "(prefers-color-scheme: dark)", color: "#14211a" },
+    { media: "(prefers-color-scheme: light)", color: "#10b981" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c1512" },
   ],
   width: "device-width",
   initialScale: 1,

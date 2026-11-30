@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { generateObject } from "ai";
 import {
@@ -17,6 +17,7 @@ import {
   upsertWeeklyReview,
 } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
+import { SHEETS_TAGS } from "@/lib/queries";
 import { addDaysKey, buildWeeklyStats } from "@/lib/weekly";
 import { MACROS } from "@/lib/macros";
 import { formatGoalRange } from "@/lib/goals";
@@ -202,6 +203,7 @@ export async function generateWeeklyReview(args: {
     };
 
     await upsertWeeklyReview(review);
+    updateTag(SHEETS_TAGS.weeklyReviews);
     revalidatePath("/weekly");
     revalidatePath("/");
 

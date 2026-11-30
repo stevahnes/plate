@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "10mb",
     },
+    // Import only the icons/chart pieces actually used instead of the whole
+    // barrel — smaller client bundles, faster first load.
+    optimizePackageImports: ["lucide-react", "recharts"],
   },
 };
 

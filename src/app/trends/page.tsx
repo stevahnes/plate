@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { TrendingUp } from "lucide-react";
 import { TrendCharts } from "@/components/trends/trend-charts";
 import { ClientOnly } from "@/components/client-only";
@@ -5,17 +6,17 @@ import { ConfigBanner } from "@/components/config-banner";
 import { ErrorBanner } from "@/components/error-banner";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { loadData } from "@/lib/data";
+import { isSheetsConfigured } from "@/lib/sheets";
 
 export const dynamic = "force-dynamic";
 
 export default async function TrendsPage() {
-  const { logs, goals, configured, error } = await loadData();
-  const hasData = logs.length > 0;
-
   return (
     <div className="space-y-6">
-      <ConfigBanner configured={configured} />
-      <ErrorBanner error={error} />
+      <ConfigBanner configured={isSheetsConfigured()} />
+      <Suspense fallback={null}>
+        <TrendsErrorBanner />
+      </Suspense>
 
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
@@ -27,19 +28,36 @@ export default async function TrendsPage() {
         </p>
       </header>
 
-      {!hasData && configured && !error ? (
-        <div className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">
-          No data yet. Log a few meals to see your trends here.
-        </div>
-      ) : (
-        /* Day bucketing and the trailing window are timezone-dependent, so the
-           whole chart set — including the averages rendered as text — resolves on
-           the client. */
-        <ClientOnly fallback={<TrendChartsSkeleton />}>
-          <TrendCharts logs={logs} goals={goals} />
-        </ClientOnly>
-      )}
+      <Suspense fallback={<TrendChartsSkeleton />}>
+        <TrendsSection />
+      </Suspense>
     </div>
+  );
+}
+
+async function TrendsErrorBanner() {
+  const { error } = await loadData();
+  return error ? <ErrorBanner error={error} /> : null;
+}
+
+async function TrendsSection() {
+  const { logs, goals, configured, error } = await loadData();
+  const hasData = logs.length > 0;
+
+  if (!hasData && configured && !error) {
+    return (
+      <div className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">
+        No data yet. Log a few meals to see your trends here.
+      </div>
+    );
+  }
+
+  // Day bucketing and the trailing window are timezone-dependent, so the whole
+  // chart set — including the averages rendered as text — resolves on the client.
+  return (
+    <ClientOnly fallback={<TrendChartsSkeleton />}>
+      <TrendCharts logs={logs} goals={goals} />
+    </ClientOnly>
   );
 }
 
