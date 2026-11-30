@@ -142,11 +142,11 @@ export function MobileNav({ isEditor }: { isEditor: boolean }) {
     );
   }
 
-  // 5 nav items + the FAB → 6 columns: 3 on the left, FAB, 2 on the right.
+  // 5 nav items + the FAB → 6 columns, with the FAB anchored on the right.
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 backdrop-blur lg:hidden">
       <div className="mx-auto grid max-w-lg grid-cols-6 items-center px-2 pb-[env(safe-area-inset-bottom)]">
-        {NAV_ITEMS.slice(0, 3).map(({ href, label, icon: Icon }) => (
+        {NAV_ITEMS.map(({ href, label, icon: Icon }) => (
           <MobileItem
             key={href}
             href={href}
@@ -165,17 +165,6 @@ export function MobileNav({ isEditor }: { isEditor: boolean }) {
         >
           <Plus className="size-7" />
         </button>
-
-        {NAV_ITEMS.slice(3).map(({ href, label, icon: Icon }) => (
-          <MobileItem
-            key={href}
-            href={href}
-            label={label}
-            Icon={Icon}
-            active={isActive(pathname, href)}
-            badge={href === "/weekly" && weeklyBadge}
-          />
-        ))}
       </div>
     </nav>
   );
