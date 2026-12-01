@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { ConfigBanner } from "@/components/config-banner";
 import { ErrorBanner } from "@/components/error-banner";
 import { Greeting } from "@/components/dashboard/greeting";
-import { SuggestionWidget } from "@/components/dashboard/suggestion-widget";
+import { CoachWidget } from "@/components/dashboard/coach-widget";
 import { PrioritiesPanel, PrioritiesSkeleton } from "@/components/dashboard/priorities-panel";
 import { WeeklyFocusWidget } from "@/components/dashboard/weekly-focus-widget";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,7 +35,7 @@ export default async function HomePage() {
           <Suspense fallback={<WidgetSkeleton />}>
             <WeeklyFocusSection />
           </Suspense>
-          <SuggestionWidget />
+          <CoachWidget />
         </div>
       </div>
     </div>

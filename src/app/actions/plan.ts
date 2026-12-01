@@ -9,6 +9,7 @@ import {
   mealProviderOptions,
   isAIConfigured,
   recordModelUsage,
+  EVIDENCE_GUARDRAIL,
 } from "@/lib/ai";
 import {
   getActiveGoals,
@@ -168,6 +169,8 @@ export async function discussGoal(args: { messages: ChatTurn[] }): Promise<Discu
             "agree to. Keep replies short.\n\n" +
             "focus_metric.type is one of calorie_weekly_avg, protein_daily_avg, carbs_daily_avg, fat_daily_avg, " +
             "cholesterol_daily_avg, fibre_daily_avg, none. Set a sensible unit ('kcal','g','mg') and a short label.\n\n" +
+            EVIDENCE_GUARDRAIL +
+            "\n\n" +
             `Current plan:\n${context}`,
         },
         ...args.messages.map((t) => ({ role: t.role, content: t.text })),

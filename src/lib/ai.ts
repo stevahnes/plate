@@ -36,6 +36,22 @@ export function isAIConfigured(): boolean {
 }
 
 /**
+ * Shared safety guardrail appended to every advice-giving AI prompt, so all
+ * features stay within mainstream, evidence-based nutrition guidance and off
+ * speculative or fringe medical claims.
+ */
+export const EVIDENCE_GUARDRAIL =
+  "EVIDENCE & SAFETY: Base every recommendation only on mainstream, peer-reviewed, broadly " +
+  "accepted nutrition science and official dietary guidelines. Do NOT give speculative, fringe, " +
+  "or unproven medical advice, and never claim that a food or diet can treat, cure, or prevent a " +
+  "disease (for example, do not claim a ketogenic diet treats cancer). Avoid detox, cleanse, " +
+  "miracle-food, and similar unsubstantiated claims. Keep to general, well-established " +
+  "healthy-eating and macro guidance — you are not a doctor. For anything involving a medical " +
+  "condition, diagnosis, medication, pregnancy, or treating a disease, do not speculate: share " +
+  "only well-established general information and recommend consulting a qualified healthcare " +
+  "professional.";
+
+/**
  * Per-million-token prices used to turn token counts into an estimated dollar
  * cost in the logs. Optional — set them to match the active model so the
  * `[usage]` lines show $ amounts. Reasoning tokens are billed at the output

@@ -4,7 +4,13 @@ import { randomUUID } from "crypto";
 import { revalidatePath, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { generateObject } from "ai";
-import { mealModel, mealProviderOptions, isAIConfigured, recordModelUsage } from "@/lib/ai";
+import {
+  mealModel,
+  mealProviderOptions,
+  isAIConfigured,
+  recordModelUsage,
+  EVIDENCE_GUARDRAIL,
+} from "@/lib/ai";
 import { appendLog, deleteLog } from "@/lib/sheets";
 import { SHEETS_TAGS } from "@/lib/queries";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
@@ -213,7 +219,8 @@ export async function refineMealAnalysis(args: {
             "addresses the user's message.\n\n" +
             "`food_name` is a short, quantity-agnostic label for the kind of food (no counts, weights, " +
             "or portions) — keep it stable across turns unless the user tells you the food itself was " +
-            "misidentified. Adjusting the amount changes `description` and the numbers, not `food_name`.",
+            "misidentified. Adjusting the amount changes `description` and the numbers, not `food_name`.\n\n" +
+            EVIDENCE_GUARDRAIL,
         },
         ...(history ?? []).map((t) => ({ role: t.role, content: t.text })),
         { role: "user" as const, content },

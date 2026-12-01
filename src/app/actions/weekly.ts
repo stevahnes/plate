@@ -9,6 +9,7 @@ import {
   mealProviderOptions,
   isAIConfigured,
   recordModelUsage,
+  EVIDENCE_GUARDRAIL,
 } from "@/lib/ai";
 import {
   getActiveGoals,
@@ -165,7 +166,8 @@ export async function generateWeeklyReview(args: {
             "target is objective and the client can verify it: 'calorie_weekly_avg', 'protein_daily_avg', " +
             "'carbs_daily_avg', 'fat_daily_avg', 'cholesterol_daily_avg', 'fibre_daily_avg', or 'none'. " +
             "Set a concrete target, direction, and unit. Only set proposed_goals when the data genuinely " +
-            "warrants a target change; otherwise null.",
+            "warrants a target change; otherwise null.\n\n" +
+            EVIDENCE_GUARDRAIL,
         },
         {
           role: "user",
