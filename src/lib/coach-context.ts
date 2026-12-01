@@ -1,0 +1,172 @@
+import "server-only";
+import { getActiveGoals, getLogs, getSettings, getWorkouts } from "./sheets";
+import { sumTotals } from "./nutrition";
+import { evaluateGoal } from "./goals";
+import { computeWeekPacing } from "./insights";
+import { currentWeekStart, logsInWeek, weekDayKeys } from "./weekly";
+import { MACROS } from "./macros";
+import { dateKeyInZone } from "./utils";
+import type { MealLog, Workout } from "./types";
+
+/**
+ * Shared context builder for every coaching call (the free-form Coach and the
+ * per-milestone nudge). Assembles today's intake vs floor/ceiling goals, the
+ * week's pacing, the active focus, and today's workouts into one prompt block —
+ * so all coaching reasons over the same grounded picture.
+ */
+
+/** Coarse part of day + guidance so the coach never pushes a heavy meal at 11pm. */
+export function timeContext(hour: number): { label: string; guidance: string } {
+  if (hour >= 5 && hour < 11)
+    return { label: "morning", guidance: "Breakfast is appropriate — a full meal is fine." };
+  if (hour >= 11 && hour < 15)
+    return { label: "midday", guidance: "Lunch is appropriate — a full meal is fine." };
+  if (hour >= 15 && hour < 17)
+    return { label: "afternoon", guidance: "Between meals — a snack is more appropriate than a full meal." };
+  if (hour >= 17 && hour < 21)
+    return { label: "evening", guidance: "Dinner is appropriate — a full meal is fine." };
+  if (hour >= 21 && hour < 24)
+    return {
+      label: "late evening",
+      guidance:
+        "It is late. Do NOT recommend a full meal. Prefer a light snack, something easy to digest, or simply hydration if the day's targets are already met.",
+    };
+  return {
+    label: "overnight",
+    guidance:
+      "It is the middle of the night. Strongly discourage a full meal. Suggest water/herbal tea or, at most, a very light snack if genuinely hungry.",
+  };
+}
+
+/** Validates a client-supplied IANA timezone, falling back to the server's zone. */
+export function resolveTimeZone(raw: unknown): string {
+  const candidate = typeof raw === "string" ? raw.trim() : "";
+  if (!candidate) return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    return Intl.DateTimeFormat("en-US", { timeZone: candidate }).resolvedOptions().timeZone;
+  } catch {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+}
+
+export interface CoachContext {
+  /** The full grounded context block to hand the model. */
+  contextText: string;
+  /** Signed calorie headroom (negative = over) and protein still owed today. */
+  remaining: { calories: number; protein_g: number };
+  timeOfDay: string;
+}
+
+export async function buildCoachContext(args: {
+  tz: unknown;
+  hour: number;
+  localTime: string;
+}): Promise<CoachContext> {
+  const timeZone = resolveTimeZone(args.tz);
+  const { hour, localTime } = args;
+
+  const [goals, allLogs, settings, allWorkouts] = await Promise.all([
+    getActiveGoals(),
+    getLogs(),
+    getSettings(),
+    getWorkouts(),
+  ]);
+
+  const today = dateKeyInZone(new Date(), timeZone);
+  const todayLogs = allLogs.filter(
+    (l: MealLog) => dateKeyInZone(new Date(l.timestamp), timeZone) === today,
+  );
+  const todayWorkouts = allWorkouts.filter(
+    (w: Workout) => dateKeyInZone(new Date(w.timestamp), timeZone) === today,
+  );
+  const totals = sumTotals(todayLogs);
+  const { label: timeOfDay, guidance } = timeContext(hour);
+
+  const eatenSummary =
+    todayLogs.length === 0
+      ? "Nothing logged yet today."
+      : todayLogs
+          .slice()
+          .sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1))
+          .map((l) => `- ${l.meal_type}: ${l.description} (${l.calories} kcal)`)
+          .join("\n");
+
+  const goalSummary = MACROS.map((m) => {
+    const consumed = Math.round(totals[m.key]);
+    const r = goals[m.key];
+    const e = evaluateGoal(consumed, r);
+    if (e.kind === "none") return `${m.label}: ${consumed}${m.unit} eaten (no goal set)`;
+    const bounds: string[] = [];
+    if (e.hasMin) bounds.push(`floor ${r.min}`);
+    if (e.hasMax) bounds.push(`ceiling ${r.max}`);
+    let status: string;
+    if (e.kind === "over") status = `OVER ceiling by ${e.overBy}${m.unit}`;
+    else if (e.kind === "under") status = `needs ${e.toFloor}${m.unit} more to reach the floor`;
+    else status = e.hasMax ? `${e.toCeiling}${m.unit} of headroom before the ceiling` : "floor reached";
+    return `${m.label}: ${consumed}${m.unit} eaten (${bounds.join(", ")}) — ${status}`;
+  }).join("\n");
+
+  const cw = currentWeekStart(new Date(), timeZone);
+  const keys = weekDayKeys(cw);
+  const idx = keys.indexOf(today);
+  const daysElapsed = idx >= 0 ? idx + 1 : 7;
+  const daysLeft = idx >= 0 ? 7 - idx : 1;
+  const weekTotals = sumTotals(logsInWeek(allLogs, cw, timeZone));
+  const flagged = computeWeekPacing(weekTotals, goals, daysElapsed, daysLeft).filter(
+    (i) => i.kind !== "ok",
+  );
+  const pacingSummary =
+    flagged.length === 0
+      ? "On track across all macros for this point in the week."
+      : flagged
+          .map(
+            (i) =>
+              `- ${i.macro.label}: ${i.kind === "watch" ? "on pace to EXCEED" : "BEHIND pace"} — ` +
+              `${i.used}/${i.weeklyTarget} ${i.macro.unit} so far this week (${i.action})`,
+          )
+          .join("\n");
+
+  const focus = settings.activeFocus;
+  const focusLine =
+    focus && focus.type !== "none"
+      ? `${focus.label} ${focus.direction === "at_most" ? "≤" : focus.direction === "at_least" ? "≥" : "~"} ${focus.target} ${focus.unit}`
+      : "none set";
+
+  const workoutSummary =
+    todayWorkouts.length === 0
+      ? "No workout logged today."
+      : todayWorkouts
+          .slice()
+          .sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1))
+          .map((w) => {
+            const t = new Date(w.timestamp).toLocaleTimeString("en-US", {
+              hour: "numeric",
+              minute: "2-digit",
+              timeZone,
+            });
+            return `- ${w.type}${w.note ? ` (${w.note})` : ""} at ${t}`;
+          })
+          .join("\n");
+
+  const contextText =
+    `Local time: ${localTime || `${hour}:00`} (${timeOfDay}).\n` +
+    `Time guidance: ${guidance}\n` +
+    `Current weekly focus: ${focusLine}\n\n` +
+    `Today vs. goals (floor/ceiling):\n${goalSummary}\n\n` +
+    `This week's pacing:\n${pacingSummary}\n\n` +
+    `Workouts today:\n${workoutSummary}\n\n` +
+    `Already eaten today:\n${eatenSummary}`;
+
+  const caloriesEval = evaluateGoal(Math.round(totals.calories), goals.calories);
+  const proteinEval = evaluateGoal(Math.round(totals.protein_g), goals.protein_g);
+  const remaining = {
+    calories: caloriesEval.hasMax
+      ? Math.round(goals.calories.max - totals.calories)
+      : caloriesEval.hasMin
+        ? Math.round(goals.calories.min - totals.calories)
+        : 0,
+    protein_g: proteinEval.toFloor,
+  };
+
+  return { contextText, remaining, timeOfDay };
+}

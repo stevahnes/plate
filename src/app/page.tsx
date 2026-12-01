@@ -6,7 +6,7 @@ import { CoachWidget } from "@/components/dashboard/coach-widget";
 import { PrioritiesPanel, PrioritiesSkeleton } from "@/components/dashboard/priorities-panel";
 import { WeeklyFocusWidget } from "@/components/dashboard/weekly-focus-widget";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadData, loadLatestReview, loadSettings } from "@/lib/data";
+import { loadData, loadLatestReview, loadSettings, loadWorkouts } from "@/lib/data";
 import { isSheetsConfigured } from "@/lib/sheets";
 
 export const dynamic = "force-dynamic";
@@ -49,8 +49,8 @@ async function DashboardErrorBanner() {
 }
 
 async function PrioritiesSection() {
-  const { logs, goals } = await loadData();
-  return <PrioritiesPanel logs={logs} goals={goals} />;
+  const [{ logs, goals }, { workouts }] = await Promise.all([loadData(), loadWorkouts()]);
+  return <PrioritiesPanel logs={logs} goals={goals} workouts={workouts} />;
 }
 
 async function WeeklyFocusSection() {

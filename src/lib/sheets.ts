@@ -11,6 +11,8 @@ import {
   type UsageRecord,
   type WeeklyFocusMetric,
   type WeeklyReview,
+  type Workout,
+  type WorkoutType,
 } from "./types";
 import { MACROS, type GoalKind } from "./macros";
 
@@ -20,6 +22,7 @@ const USAGE_SHEET = "Usage";
 const SAVED_FOODS_SHEET = "SavedFoods";
 const WEEKLY_REVIEWS_SHEET = "WeeklyReviews";
 const SETTINGS_SHEET = "Settings";
+const WORKOUTS_SHEET = "Workouts";
 
 /** Macro columns, in the canonical order they appear in the Goals sheet. */
 const GOAL_MACROS: MacroKey[] = [
@@ -49,6 +52,8 @@ const LOGS_HEADER = [
   "location",
   "fibre_g",
 ];
+
+const WORKOUTS_HEADER = ["id", "timestamp", "date", "type", "note"];
 
 const GOALS_HEADER = [
   "timestamp",
@@ -175,6 +180,7 @@ export async function ensureSheets(): Promise<void> {
     SAVED_FOODS_SHEET,
     WEEKLY_REVIEWS_SHEET,
     SETTINGS_SHEET,
+    WORKOUTS_SHEET,
   ]) {
     if (!existing.has(title)) {
       requests.push({ addSheet: { properties: { title } } });
@@ -192,6 +198,7 @@ export async function ensureSheets(): Promise<void> {
   await ensureHeader(sheets, SAVED_FOODS_SHEET, SAVED_FOODS_HEADER);
   await ensureHeader(sheets, WEEKLY_REVIEWS_SHEET, WEEKLY_REVIEWS_HEADER);
   await ensureHeader(sheets, SETTINGS_SHEET, SETTINGS_HEADER);
+  await ensureHeader(sheets, WORKOUTS_SHEET, WORKOUTS_HEADER);
   await ensureGoalsSchema(sheets);
 }
 
@@ -274,6 +281,67 @@ export async function appendLog(log: MealLog): Promise<void> {
           log.fibre_g,
         ],
       ],
+    },
+  });
+}
+
+/** Reads every logged workout. Returns [] when Sheets is not configured. */
+export async function getWorkouts(): Promise<Workout[]> {
+  if (!isSheetsConfigured()) return [];
+  const sheets = getClient();
+  let rows: unknown[][];
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId(),
+      range: `${WORKOUTS_SHEET}!A2:E`,
+    });
+    rows = res.data.values ?? [];
+  } catch (err) {
+    // Tab not created yet (first run before any workout is logged) → no workouts.
+    if (isMissingRangeError(err)) return [];
+    throw err;
+  }
+  return rows
+    .filter((r) => r[0])
+    .map((r) => ({
+      id: String(r[0] ?? ""),
+      timestamp: String(r[1] ?? ""),
+      date: String(r[2] ?? ""),
+      type: (r[3] as WorkoutType) ?? "Other",
+      note: String(r[4] ?? ""),
+    }));
+}
+
+let workoutsTabReady = false;
+
+/** Creates the Workouts tab + header if missing. Cached per instance. */
+async function ensureWorkoutsTab(sheets: sheets_v4.Sheets): Promise<void> {
+  if (workoutsTabReady) return;
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
+  const exists = (meta.data.sheets ?? []).some(
+    (s) => s.properties?.title === WORKOUTS_SHEET,
+  );
+  if (!exists) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: sheetId(),
+      requestBody: { requests: [{ addSheet: { properties: { title: WORKOUTS_SHEET } } }] },
+    });
+  }
+  await ensureHeader(sheets, WORKOUTS_SHEET, WORKOUTS_HEADER);
+  workoutsTabReady = true;
+}
+
+/** Appends a single workout row. */
+export async function appendWorkout(workout: Workout): Promise<void> {
+  const sheets = getClient();
+  await ensureWorkoutsTab(sheets);
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: sheetId(),
+    range: `${WORKOUTS_SHEET}!A:E`,
+    valueInputOption: "RAW",
+    insertDataOption: "INSERT_ROWS",
+    requestBody: {
+      values: [[workout.id, workout.timestamp, workout.date, workout.type, workout.note]],
     },
   });
 }

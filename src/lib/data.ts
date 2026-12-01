@@ -6,6 +6,7 @@ import {
   cachedSavedFoods,
   cachedSettings,
   cachedWeeklyReviews,
+  cachedWorkouts,
 } from "./queries";
 import {
   DEFAULT_GOALS,
@@ -14,6 +15,7 @@ import {
   type SavedFood,
   type WeeklyFocusMetric,
   type WeeklyReview,
+  type Workout,
 } from "./types";
 
 function toErrorMessage(err: unknown): string {
@@ -148,5 +150,22 @@ export async function loadSettings(): Promise<LoadedSettings> {
   } catch (err) {
     console.error("loadSettings failed", err);
     return { activeFocus: null };
+  }
+}
+
+export interface LoadedWorkouts {
+  workouts: Workout[];
+  configured: boolean;
+  error: string | null;
+}
+
+/** Cached workouts (the activity signal feeding the coach). */
+export async function loadWorkouts(): Promise<LoadedWorkouts> {
+  if (!isSheetsConfigured()) return { workouts: [], configured: false, error: null };
+  try {
+    return { workouts: await cachedWorkouts(), configured: true, error: null };
+  } catch (err) {
+    console.error("loadWorkouts failed", err);
+    return { workouts: [], configured: true, error: toErrorMessage(err) };
   }
 }

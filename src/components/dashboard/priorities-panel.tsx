@@ -1,91 +1,326 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CalendarRange, Check, Flame, Plus, TrendingDown } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  AlertTriangle,
+  CalendarRange,
+  Check,
+  Flame,
+  Loader2,
+  Plus,
+  Sparkles,
+  Sun,
+  TrendingDown,
+} from "lucide-react";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Markdown } from "@/components/markdown";
 import { useIsClient } from "@/components/client-only";
+import { MacroRing, MacroBar } from "@/components/macro-ring";
+import { LogWorkout } from "@/components/dashboard/log-workout";
 import { computeWeekPacing, type MacroInsight } from "@/lib/insights";
+import { currentStage, milestoneKey } from "@/lib/day-stage";
+import { getStageCoaching } from "@/app/actions/coach";
 import { currentWeekStart, dayKey, logsInWeek, weekDayKeys } from "@/lib/weekly";
 import { logsOnLocalDay, sumTotals } from "@/lib/nutrition";
 import { evaluateGoal, type GoalEvaluation } from "@/lib/goals";
-import { cn, formatNumber, toDateKey } from "@/lib/utils";
-import type { Goals, MealLog } from "@/lib/types";
+import { MACROS } from "@/lib/macros";
+import { cn, dateKeyFromTimestamp, formatNumber, toDateKey } from "@/lib/utils";
+import type { Goals, MealLog, Workout } from "@/lib/types";
 
-interface Derived {
+type View = "today" | "week";
+const VIEW_KEY = "home-panel-view";
+
+/**
+ * The Home centerpiece. A Today | This week toggle in one card: "Today" is a
+ * stage-aware daily readout (ring + macro bars + a per-milestone AI nudge + quick
+ * logging); "This week" is the pro-rated pacing view. Defaults smartly (Today
+ * during the day) and remembers the last pick.
+ */
+export function PrioritiesPanel({
+  logs,
+  goals,
+  workouts,
+}: {
+  logs: MealLog[];
+  goals: Goals;
+  workouts: Workout[];
+}) {
+  const isClient = useIsClient();
+  const [view, setView] = useState<View>("today");
+
+  // Smart default + remembered choice, applied once after mount (localStorage and
+  // local time are client-only, so this can't be a lazy initializer without a
+  // hydration mismatch — a single init setState in the effect is the right tool).
+  useEffect(() => {
+    let resolved: View;
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(VIEW_KEY);
+    } catch {}
+    if (saved === "today" || saved === "week") {
+      resolved = saved;
+    } else {
+      const h = new Date().getHours();
+      resolved = h >= 5 && h < 21 ? "today" : "week";
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time init of a UI pref from client-only sources
+    setView(resolved);
+  }, []);
+
+  function pick(v: View) {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {}
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-base font-semibold">
+            {view === "today" ? (
+              <Sun className="size-4 text-primary" />
+            ) : (
+              <CalendarRange className="size-4 text-primary" />
+            )}
+            {view === "today" ? "Today" : "This week"}
+          </span>
+          <div className="inline-flex rounded-lg border bg-card p-0.5 text-xs">
+            {(["today", "week"] as View[]).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => pick(v)}
+                className={cn(
+                  "rounded-md px-2.5 py-1 font-medium transition-colors",
+                  view === v
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {v === "today" ? "Today" : "This week"}
+              </button>
+            ))}
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!isClient ? (
+          <PacingSkeletonRows />
+        ) : view === "today" ? (
+          <TodayView logs={logs} goals={goals} workouts={workouts} />
+        ) : (
+          <WeekPacing logs={logs} goals={goals} />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Today                                                               */
+/* ------------------------------------------------------------------ */
+
+function TodayView({
+  logs,
+  goals,
+  workouts,
+}: {
+  logs: MealLog[];
+  goals: Goals;
+  workouts: Workout[];
+}) {
+  const todayKey = toDateKey();
+  const todayLogs = logsOnLocalDay(logs, todayKey);
+  const todayWorkouts = workouts.filter(
+    (w) => dateKeyFromTimestamp(w.timestamp, w.date) === todayKey,
+  );
+  const totals = sumTotals(todayLogs);
+  const stage = currentStage(new Date(), todayLogs, todayWorkouts);
+  const key = milestoneKey(todayKey, stage.id, todayWorkouts);
+
+  const calorieMacro = MACROS[0];
+  const secondaryMacros = MACROS.slice(1);
+
+  // Per-milestone AI nudge, cached in localStorage so it runs once per milestone.
+  // The cache read is derived during render; state is only set in the async
+  // callback, so we never call setState synchronously inside the effect.
+  const cacheKey = `coach-nudge:${key}`;
+  const cached = useMemo<{ headline: string; advice: string } | null>(() => {
+    try {
+      const c = localStorage.getItem(cacheKey);
+      return c ? (JSON.parse(c) as { headline: string; advice: string }) : null;
+    } catch {
+      return null;
+    }
+  }, [cacheKey]);
+
+  const [fetched, setFetched] = useState<{
+    key: string;
+    value: { headline: string; advice: string };
+  } | null>(null);
+
+  useEffect(() => {
+    if (cached) return; // already have it — no call, no setState
+    if (fetched?.key === key) return; // already fetched this milestone
+    let cancelled = false;
+    const d = new Date();
+    getStageCoaching({
+      stage: stage.id,
+      stageLabel: stage.label,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      hour: d.getHours(),
+      localTime: d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+    }).then((res) => {
+      if (cancelled) return;
+      const value =
+        res.ok && res.advice ? { headline: res.headline ?? "", advice: res.advice } : { headline: "", advice: "" };
+      if (value.advice) {
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(value));
+        } catch {}
+      }
+      setFetched({ key, value });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, cached, cacheKey, fetched, stage.id, stage.label]);
+
+  const nudge = cached ?? (fetched?.key === key ? fetched.value : null);
+  const loading = !cached && fetched?.key !== key;
+
+  return (
+    <div className="space-y-4">
+      {/* Stage headline */}
+      <p className="text-sm">
+        <span className="font-semibold">{stage.label}</span>
+        {stage.nextMeal && (
+          <span className="text-muted-foreground"> · next up: {stage.nextMeal}</span>
+        )}
+      </p>
+
+      {/* How the day is going — calorie ring + macro bars */}
+      {todayLogs.length > 0 ? (
+        <div className="grid gap-5 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-6">
+          <div className="flex justify-center">
+            <MacroRing
+              value={totals.calories}
+              range={goals.calories}
+              label="Eaten"
+              unit={calorieMacro.unit}
+              color={calorieMacro.color}
+              size={140}
+              stroke={12}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 sm:gap-x-6">
+            {secondaryMacros.map((m) => (
+              <MacroBar
+                key={m.key}
+                value={totals[m.key]}
+                range={goals[m.key]}
+                label={m.label}
+                unit={m.unit}
+                color={m.color}
+              />
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Nothing logged yet today — log your first meal to see your progress.
+        </p>
+      )}
+
+      {/* Per-milestone coach nudge */}
+      {loading ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" />
+          Coaching for {stage.label.toLowerCase()}…
+        </p>
+      ) : nudge && nudge.advice ? (
+        <div className="space-y-1.5 rounded-lg border border-primary/20 bg-brand-soft p-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="size-4 shrink-0 text-primary" />
+            {nudge.headline && <p className="text-sm font-semibold">{nudge.headline}</p>}
+          </div>
+          <Markdown>{nudge.advice}</Markdown>
+        </div>
+      ) : null}
+
+      {/* Quick actions */}
+      <div className="space-y-2 border-t pt-3">
+        <LogWorkout todaysWorkouts={todayWorkouts} />
+        <div className="flex items-center gap-3">
+          <Button asChild size="sm" variant="outline">
+            <Link href="/add?from=%2F">
+              <Plus className="size-4" />
+              Log meal
+            </Link>
+          </Button>
+          <Link href="/log" className="text-xs font-medium text-primary hover:underline">
+            Full day log
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* This week                                                           */
+/* ------------------------------------------------------------------ */
+
+interface WeekDerived {
   insights: MacroInsight[];
   calEval: GoalEvaluation;
 }
 
-/** Week pacing + today's remaining calories — all timezone-dependent, so client-only. */
-function computeDerived(logs: MealLog[], goals: Goals): Derived {
+function computeWeekDerived(logs: MealLog[], goals: Goals): WeekDerived {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const cw = currentWeekStart(new Date(), tz);
   const keys = weekDayKeys(cw);
   const idx = keys.indexOf(dayKey(new Date(), tz));
   const daysElapsed = idx >= 0 ? idx + 1 : 7;
-  const daysLeft = idx >= 0 ? 7 - idx : 1; // remaining days, including today
+  const daysLeft = idx >= 0 ? 7 - idx : 1;
 
   const weekTotals = sumTotals(logsInWeek(logs, cw, tz));
   const insights = computeWeekPacing(weekTotals, goals, daysElapsed, daysLeft);
-
-  const todayTotals = sumTotals(logsOnLocalDay(logs, toDateKey()));
-  const calEval = evaluateGoal(todayTotals.calories, goals.calories);
-
+  const calEval = evaluateGoal(sumTotals(logsOnLocalDay(logs, toDateKey())).calories, goals.calories);
   return { insights, calEval };
 }
 
-/**
- * The Home centerpiece: a week-aware "what to focus on now" panel. It surfaces
- * only the macros drifting off their pro-rated pace (ceilings on track to exceed,
- * floors falling behind), ranked most-urgent first, plus a slim "remaining today"
- * strip. When nothing needs attention it shows a positive all-clear state.
- */
-export function PrioritiesPanel({ logs, goals }: { logs: MealLog[]; goals: Goals }) {
-  const isClient = useIsClient();
-  const derived = isClient ? computeDerived(logs, goals) : null;
-  const flagged = derived ? derived.insights.filter((i) => i.kind !== "ok") : [];
+function WeekPacing({ logs, goals }: { logs: MealLog[]; goals: Goals }) {
+  const { insights, calEval } = computeWeekDerived(logs, goals);
+  const flagged = insights.filter((i) => i.kind !== "ok");
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <CalendarRange className="size-4 text-primary" />
-          This week
-          {derived && flagged.length > 0 && (
-            <span className="ml-auto text-sm font-normal text-muted-foreground">
-              {flagged.length} to focus on
-            </span>
-          )}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {!derived ? (
-          <PacingSkeletonRows />
-        ) : flagged.length === 0 ? (
-          <div className="flex items-center gap-2 rounded-lg bg-brand-soft p-3 text-sm">
-            <Check className="size-4 shrink-0 text-primary" />
-            <span>Everything on track this week — nice work.</span>
-          </div>
-        ) : (
-          <ul className="space-y-3.5">
-            {flagged.map((i) => (
-              <InsightRow key={i.macro.key} insight={i} />
-            ))}
-          </ul>
-        )}
-
-        {derived && <TodayStrip calEval={derived.calEval} />}
-      </CardContent>
-    </Card>
+    <div className="space-y-4">
+      {flagged.length === 0 ? (
+        <div className="flex items-center gap-2 rounded-lg bg-brand-soft p-3 text-sm">
+          <Check className="size-4 shrink-0 text-primary" />
+          <span>Everything on track this week — nice work.</span>
+        </div>
+      ) : (
+        <ul className="space-y-3.5">
+          {flagged.map((i) => (
+            <InsightRow key={i.macro.key} insight={i} />
+          ))}
+        </ul>
+      )}
+      <TodayStrip calEval={calEval} />
+    </div>
   );
 }
 
 function InsightRow({ insight }: { insight: MacroInsight }) {
   const { macro, kind, used, weeklyTarget, weekRatio, paceRatio, action } = insight;
   const Icon = kind === "watch" ? AlertTriangle : TrendingDown;
-  const textClass =
-    kind === "watch" ? "text-destructive" : "text-amber-600 dark:text-amber-400";
+  const textClass = kind === "watch" ? "text-destructive" : "text-amber-600 dark:text-amber-400";
   const barClass = kind === "watch" ? "bg-destructive" : "bg-amber-500";
   const pct = Math.min(100, Math.max(0, weekRatio * 100));
   const markerPct = Math.min(100, Math.max(0, paceRatio * 100));
@@ -161,17 +396,16 @@ export function PrioritiesSkeleton() {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <CalendarRange className="size-4 text-primary" />
-          This week
-        </CardTitle>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-base font-semibold">
+            <Sun className="size-4 text-primary" />
+            Today
+          </span>
+          <div className="h-7 w-32 animate-pulse rounded-lg bg-muted" />
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <PacingSkeletonRows />
-        <div className="flex items-center justify-between gap-3 border-t pt-3">
-          <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-          <div className="h-8 w-16 animate-pulse rounded bg-muted" />
-        </div>
       </CardContent>
     </Card>
   );

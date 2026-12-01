@@ -3,6 +3,20 @@ import { z } from "zod";
 export const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snack", "Drinks"] as const;
 export type MealType = (typeof MEAL_TYPES)[number];
 
+/** The activity types a user can log, so the coach can prompt refuelling. */
+export const WORKOUT_TYPES = ["Run", "Strength", "Cycle", "Pilates", "Yoga", "Other"] as const;
+export type WorkoutType = (typeof WORKOUT_TYPES)[number];
+
+/** A logged workout (mirrors the `Workouts` sheet columns). */
+export interface Workout {
+  id: string;
+  timestamp: string;
+  date: string;
+  type: WorkoutType;
+  /** Optional free-text detail, e.g. "10k easy", "leg day". */
+  note: string;
+}
+
 /** Schema the AI must satisfy when analyzing a meal image / notes. */
 export const mealSchema = z.object({
   meal_type: z.enum(MEAL_TYPES),
