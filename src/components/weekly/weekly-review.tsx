@@ -22,6 +22,7 @@ import { formatGoalRange } from "@/lib/goals";
 import { addDaysKey, completedWeekStart } from "@/lib/weekly";
 import { cn, formatNumber } from "@/lib/utils";
 import { GoalChat } from "@/components/weekly/goal-chat";
+import { CoachFeedbackControls } from "@/components/coach-feedback";
 import type {
   Goals,
   WeeklyFocusMetric,
@@ -260,6 +261,15 @@ function ReviewContent({
               </span>
             </p>
           )}
+          <div className="border-t border-primary/15 pt-2">
+            <CoachFeedbackControls
+              key={review.id}
+              source="weekly"
+              headline={review.headline}
+              suggestion={`${review.focus_headline} — ${review.focus_detail}`}
+              context={review.week_start}
+            />
+          </div>
         </CardContent>
       </Card>
 

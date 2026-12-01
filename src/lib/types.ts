@@ -17,6 +17,29 @@ export interface Workout {
   note: string;
 }
 
+/** Which AI coach surface a feedback rating is about. */
+export type CoachFeedbackSource = "coach" | "stage" | "goal_chat" | "weekly";
+export type CoachRating = "up" | "down";
+
+/** A thumbs rating on an AI coach suggestion (mirrors the `CoachFeedback` sheet). */
+export interface CoachFeedback {
+  id: string;
+  timestamp: string;
+  date: string;
+  source: CoachFeedbackSource;
+  /** The model id that produced the rated suggestion (captured at write time). */
+  model: string;
+  rating: CoachRating;
+  /** Free-text "why", for thumbs-down (optional); empty otherwise. */
+  reason: string;
+  /** Short title of the rated suggestion, where one exists. */
+  headline: string;
+  /** The suggestion text being rated. */
+  suggestion: string;
+  /** Short per-source hint: the prompt (coach), stage id, prior message, or week. */
+  context: string;
+}
+
 /** Schema the AI must satisfy when analyzing a meal image / notes. */
 export const mealSchema = z.object({
   meal_type: z.enum(MEAL_TYPES),

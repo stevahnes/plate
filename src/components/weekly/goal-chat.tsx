@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Markdown } from "@/components/markdown";
+import { CoachFeedbackControls } from "@/components/coach-feedback";
 import {
   discussGoal,
   applyPlanChange,
@@ -125,23 +126,33 @@ export function GoalChat({
 
           {chat.length > 0 && (
             <div className="space-y-2">
-              {chat.map((turn, i) => (
-                <div
-                  key={i}
-                  className={cn("flex", turn.role === "user" ? "justify-end" : "justify-start")}
-                >
-                  <div
-                    className={cn(
-                      "max-w-[85%] rounded-lg px-3 py-2 text-sm",
-                      turn.role === "user"
-                        ? "whitespace-pre-wrap bg-primary text-primary-foreground"
-                        : "border bg-card",
-                    )}
-                  >
-                    {turn.role === "user" ? turn.text : <Markdown>{turn.text}</Markdown>}
+              {chat.map((turn, i) => {
+                if (turn.role === "user") {
+                  return (
+                    <div key={i} className="flex justify-end">
+                      <div className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">
+                        {turn.text}
+                      </div>
+                    </div>
+                  );
+                }
+                const prevUser = i > 0 && chat[i - 1].role === "user" ? chat[i - 1].text : "";
+                return (
+                  <div key={i} className="flex flex-col items-start gap-1">
+                    <div className="max-w-[85%] rounded-lg border bg-card px-3 py-2 text-sm">
+                      <Markdown>{turn.text}</Markdown>
+                    </div>
+                    <div className="pl-1">
+                      <CoachFeedbackControls
+                        key={`${i}:${turn.text.slice(0, 24)}`}
+                        source="goal_chat"
+                        suggestion={turn.text}
+                        context={prevUser}
+                      />
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {pending && (
                 <div className="flex justify-start">
                   <div className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">

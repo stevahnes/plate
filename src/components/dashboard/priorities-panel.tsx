@@ -16,6 +16,7 @@ import {
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/markdown";
+import { CoachFeedbackControls } from "@/components/coach-feedback";
 import { useIsClient } from "@/components/client-only";
 import { MacroRing, MacroBar } from "@/components/macro-ring";
 import { LogWorkout } from "@/components/dashboard/log-workout";
@@ -243,12 +244,21 @@ function TodayView({
           Coaching for {stage.label.toLowerCase()}…
         </p>
       ) : nudge && nudge.advice ? (
-        <div className="space-y-1.5 rounded-lg border border-primary/20 bg-brand-soft p-3">
+        <div className="space-y-2 rounded-lg border border-primary/20 bg-brand-soft p-3">
           <div className="flex items-center gap-2">
             <Sparkles className="size-4 shrink-0 text-primary" />
             {nudge.headline && <p className="text-sm font-semibold">{nudge.headline}</p>}
           </div>
           <Markdown>{nudge.advice}</Markdown>
+          <div className="border-t border-primary/15 pt-2">
+            <CoachFeedbackControls
+              key={key}
+              source="stage"
+              headline={nudge.headline}
+              suggestion={nudge.advice}
+              context={stage.id}
+            />
+          </div>
         </div>
       ) : null}
 

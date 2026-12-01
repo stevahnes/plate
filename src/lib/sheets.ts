@@ -13,6 +13,7 @@ import {
   type WeeklyReview,
   type Workout,
   type WorkoutType,
+  type CoachFeedback,
 } from "./types";
 import { MACROS, type GoalKind } from "./macros";
 
@@ -23,6 +24,7 @@ const SAVED_FOODS_SHEET = "SavedFoods";
 const WEEKLY_REVIEWS_SHEET = "WeeklyReviews";
 const SETTINGS_SHEET = "Settings";
 const WORKOUTS_SHEET = "Workouts";
+const COACH_FEEDBACK_SHEET = "CoachFeedback";
 
 /** Macro columns, in the canonical order they appear in the Goals sheet. */
 const GOAL_MACROS: MacroKey[] = [
@@ -54,6 +56,19 @@ const LOGS_HEADER = [
 ];
 
 const WORKOUTS_HEADER = ["id", "timestamp", "date", "type", "note"];
+
+const COACH_FEEDBACK_HEADER = [
+  "id",
+  "timestamp",
+  "date",
+  "source",
+  "model",
+  "rating",
+  "reason",
+  "headline",
+  "suggestion",
+  "context",
+];
 
 const GOALS_HEADER = [
   "timestamp",
@@ -181,6 +196,7 @@ export async function ensureSheets(): Promise<void> {
     WEEKLY_REVIEWS_SHEET,
     SETTINGS_SHEET,
     WORKOUTS_SHEET,
+    COACH_FEEDBACK_SHEET,
   ]) {
     if (!existing.has(title)) {
       requests.push({ addSheet: { properties: { title } } });
@@ -199,6 +215,7 @@ export async function ensureSheets(): Promise<void> {
   await ensureHeader(sheets, WEEKLY_REVIEWS_SHEET, WEEKLY_REVIEWS_HEADER);
   await ensureHeader(sheets, SETTINGS_SHEET, SETTINGS_HEADER);
   await ensureHeader(sheets, WORKOUTS_SHEET, WORKOUTS_HEADER);
+  await ensureHeader(sheets, COACH_FEEDBACK_SHEET, COACH_FEEDBACK_HEADER);
   await ensureGoalsSchema(sheets);
 }
 
@@ -342,6 +359,53 @@ export async function appendWorkout(workout: Workout): Promise<void> {
     insertDataOption: "INSERT_ROWS",
     requestBody: {
       values: [[workout.id, workout.timestamp, workout.date, workout.type, workout.note]],
+    },
+  });
+}
+
+let coachFeedbackTabReady = false;
+
+/** Creates the CoachFeedback tab + header if missing. Cached per instance. */
+async function ensureCoachFeedbackTab(sheets: sheets_v4.Sheets): Promise<void> {
+  if (coachFeedbackTabReady) return;
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
+  const exists = (meta.data.sheets ?? []).some(
+    (s) => s.properties?.title === COACH_FEEDBACK_SHEET,
+  );
+  if (!exists) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: sheetId(),
+      requestBody: { requests: [{ addSheet: { properties: { title: COACH_FEEDBACK_SHEET } } }] },
+    });
+  }
+  await ensureHeader(sheets, COACH_FEEDBACK_SHEET, COACH_FEEDBACK_HEADER);
+  coachFeedbackTabReady = true;
+}
+
+/** Appends a single coach-feedback row. */
+export async function appendCoachFeedback(fb: CoachFeedback): Promise<void> {
+  const sheets = getClient();
+  await ensureCoachFeedbackTab(sheets);
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: sheetId(),
+    range: `${COACH_FEEDBACK_SHEET}!A:J`,
+    valueInputOption: "RAW",
+    insertDataOption: "INSERT_ROWS",
+    requestBody: {
+      values: [
+        [
+          fb.id,
+          fb.timestamp,
+          fb.date,
+          fb.source,
+          fb.model,
+          fb.rating,
+          fb.reason,
+          fb.headline,
+          fb.suggestion,
+          fb.context,
+        ],
+      ],
     },
   });
 }

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Markdown } from "@/components/markdown";
+import { CoachFeedbackControls } from "@/components/coach-feedback";
 
 interface CoachResult {
   headline: string;
@@ -140,6 +141,15 @@ export function CoachWidget() {
               {result.remaining.protein_g > 0 && (
                 <Chip>{result.remaining.protein_g}g protein to floor</Chip>
               )}
+            </div>
+            <div className="border-t border-primary/15 pt-2">
+              <CoachFeedbackControls
+                key={`${asked}:${result.advice}`}
+                source="coach"
+                headline={result.headline}
+                suggestion={result.advice}
+                context={asked ?? ""}
+              />
             </div>
           </div>
         )}
