@@ -13,7 +13,7 @@ import {
   type FocusProgress,
 } from "@/lib/weekly";
 import { cn } from "@/lib/utils";
-import type { ExtrasRules, MealLog, WeeklyFocusMetric, WeeklyReview } from "@/lib/types";
+import type { MealLog, WeeklyFocusMetric, WeeklyReview } from "@/lib/types";
 
 const STATUS_BAR: Record<FocusProgress["status"], string> = {
   good: "bg-primary",
@@ -35,41 +35,34 @@ interface Derived {
 }
 
 /** Live focus progress for the in-progress week (client-only — timezone math). */
-function computeDerived(
-  metric: WeeklyFocusMetric,
-  logs: MealLog[],
-  rules: ExtrasRules,
-): Derived {
+function computeDerived(metric: WeeklyFocusMetric, logs: MealLog[]): Derived {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const cw = currentWeekStart(new Date(), tz);
   const keys = weekDayKeys(cw);
   const idx = keys.indexOf(dayKey(new Date(), tz));
   const daysLeft = idx >= 0 ? 7 - idx : 0;
-  const progress = evaluateFocusMetric(metric, logsInWeek(logs, cw, tz), tz, rules);
+  const progress = evaluateFocusMetric(metric, logsInWeek(logs, cw, tz), tz);
   return { progress, daysLeft };
 }
 
 /**
  * Dashboard card for the current week's focus with a live counter against this
  * week's logs. The tracked metric comes from the live plan (`activeFocus`,
- * falling back to the latest review); the extras definition comes from
- * `extrasRules`. Timezone-dependent, so derived during render after mount.
+ * falling back to the latest review). Timezone-dependent, so derived during
+ * render after mount.
  */
 export function WeeklyFocusWidget({
   review,
   logs,
   activeFocus,
-  extrasRules,
 }: {
   review: WeeklyReview | null;
   logs: MealLog[];
   activeFocus: WeeklyFocusMetric | null;
-  extrasRules: ExtrasRules;
 }) {
   const isClient = useIsClient();
   const metric = activeFocus ?? review?.focus_metric ?? null;
-  const derived =
-    isClient && review && metric ? computeDerived(metric, logs, extrasRules) : null;
+  const derived = isClient && review && metric ? computeDerived(metric, logs) : null;
 
   // No review yet → invite the user to open the Weekly tab.
   if (!review) {

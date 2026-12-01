@@ -23,7 +23,7 @@ import {
 import { MACROS } from "@/lib/macros";
 import { formatGoalRange } from "@/lib/goals";
 import { cn, formatNumber } from "@/lib/utils";
-import type { ExtrasRules, Goals, WeeklyFocusMetric } from "@/lib/types";
+import type { Goals, WeeklyFocusMetric } from "@/lib/types";
 
 function arrow(direction: WeeklyFocusMetric["direction"]): string {
   return direction === "at_most" ? "≤" : direction === "at_least" ? "≥" : "~";
@@ -37,11 +37,9 @@ function formatFocus(f: WeeklyFocusMetric): string {
 export function GoalChat({
   goals,
   currentFocus,
-  extrasRules,
 }: {
   goals: Goals;
   currentFocus: WeeklyFocusMetric | null;
-  extrasRules: ExtrasRules;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -113,9 +111,8 @@ export function GoalChat({
       {open && (
         <CardContent className="space-y-3 pt-0">
           <p className="text-sm text-muted-foreground">
-            Discuss what counts as an &quot;extra&quot;, your weekly target, or your daily macros.
-            When we agree, tap <span className="font-medium text-foreground">Apply</span> and it
-            updates everywhere.
+            Discuss your weekly focus target or your daily macros. When we agree, tap{" "}
+            <span className="font-medium text-foreground">Apply</span> and it updates everywhere.
           </p>
 
           {/* Current plan at a glance */}
@@ -124,16 +121,6 @@ export function GoalChat({
               <span className="font-medium text-foreground">Focus:</span>{" "}
               {currentFocus ? formatFocus(currentFocus) : "none set yet"}
             </p>
-            <p className="mt-0.5">
-              <span className="font-medium text-foreground">Counts as extra:</span>{" "}
-              {extrasRules.include.length > 0 ? extrasRules.include.join(", ") : "(none)"}
-            </p>
-            {extrasRules.exclude.length > 0 && (
-              <p className="mt-0.5">
-                <span className="font-medium text-foreground">Never an extra:</span>{" "}
-                {extrasRules.exclude.join(", ")}
-              </p>
-            )}
           </div>
 
           {chat.length > 0 && (
@@ -194,7 +181,7 @@ export function GoalChat({
                   send();
                 }
               }}
-              placeholder="e.g. Don't count my protein shake, and aim for ≤4 extras"
+              placeholder="e.g. Raise my protein goal to 150 g and track protein daily"
               disabled={pending || applying}
             />
             <Button
@@ -210,7 +197,7 @@ export function GoalChat({
           {chat.length === 0 && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <MessageCircle className="size-3.5" />
-              Tip: you can change the extras list, the target, or your macro goals.
+              Tip: you can change your weekly focus target or your macro goals.
             </p>
           )}
         </CardContent>
@@ -259,18 +246,6 @@ function ProposedChange({
             )}
             <span aria-hidden>→</span>
             <span className="font-medium">{formatFocus(change.focus_metric)}</span>
-          </li>
-        )}
-        {change.extras_add.length > 0 && (
-          <li>
-            <span className="text-muted-foreground">Start counting as extra:</span>{" "}
-            <span className="font-medium">{change.extras_add.join(", ")}</span>
-          </li>
-        )}
-        {change.extras_remove.length > 0 && (
-          <li>
-            <span className="text-muted-foreground">Stop counting as extra:</span>{" "}
-            <span className="font-medium">{change.extras_remove.join(", ")}</span>
           </li>
         )}
         {goalDiffs.map((m) => (

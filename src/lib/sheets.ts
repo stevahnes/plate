@@ -2,7 +2,6 @@ import "server-only";
 import { google, sheets_v4 } from "googleapis";
 import {
   DEFAULT_GOALS,
-  type ExtrasRules,
   type GoalRange,
   type Goals,
   type MacroKey,
@@ -108,8 +107,8 @@ const WEEKLY_REVIEWS_HEADER = [
   "body_json",
 ];
 
-/** Single-row document holding the live "weekly plan" (focus + extras rules). */
-const SETTINGS_HEADER = ["updated_at", "active_focus_json", "extras_rules_json"];
+/** Single-row document holding the live "weekly plan" (the active focus). */
+const SETTINGS_HEADER = ["updated_at", "active_focus_json"];
 
 /** True when the service account + spreadsheet env vars are present. */
 export function isSheetsConfigured(): boolean {
@@ -803,28 +802,26 @@ async function ensureWeeklyReviewsTab(sheets: sheets_v4.Sheets): Promise<void> {
 
 export interface StoredSettings {
   activeFocus: WeeklyFocusMetric | null;
-  extrasRules: ExtrasRules | null;
 }
 
 /** Reads the single-row Settings document. Missing tab/row → nulls. */
 export async function getSettings(): Promise<StoredSettings> {
-  if (!isSheetsConfigured()) return { activeFocus: null, extrasRules: null };
+  if (!isSheetsConfigured()) return { activeFocus: null };
   const sheets = getClient();
   let row: unknown[] | undefined;
   try {
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId(),
-      range: `${SETTINGS_SHEET}!A2:C2`,
+      range: `${SETTINGS_SHEET}!A2:B2`,
     });
     row = (res.data.values ?? [])[0];
   } catch (err) {
-    if (isMissingRangeError(err)) return { activeFocus: null, extrasRules: null };
+    if (isMissingRangeError(err)) return { activeFocus: null };
     throw err;
   }
-  if (!row) return { activeFocus: null, extrasRules: null };
+  if (!row) return { activeFocus: null };
   return {
     activeFocus: parseJson(row[1], null as WeeklyFocusMetric | null),
-    extrasRules: parseJson(row[2], null as ExtrasRules | null),
   };
 }
 
@@ -850,27 +847,18 @@ async function ensureSettingsTab(sheets: sheets_v4.Sheets): Promise<void> {
 /** Upserts the single Settings row, merging the given fields over what's stored. */
 export async function saveSettings(partial: {
   activeFocus?: WeeklyFocusMetric | null;
-  extrasRules?: ExtrasRules | null;
 }): Promise<void> {
   const sheets = getClient();
   await ensureSettingsTab(sheets);
   const current = await getSettings();
   const activeFocus =
     partial.activeFocus !== undefined ? partial.activeFocus : current.activeFocus;
-  const extrasRules =
-    partial.extrasRules !== undefined ? partial.extrasRules : current.extrasRules;
   await sheets.spreadsheets.values.update({
     spreadsheetId: sheetId(),
-    range: `${SETTINGS_SHEET}!A2:C2`,
+    range: `${SETTINGS_SHEET}!A2:B2`,
     valueInputOption: "RAW",
     requestBody: {
-      values: [
-        [
-          new Date().toISOString(),
-          JSON.stringify(activeFocus ?? null),
-          JSON.stringify(extrasRules ?? null),
-        ],
-      ],
+      values: [[new Date().toISOString(), JSON.stringify(activeFocus ?? null)]],
     },
   });
 }

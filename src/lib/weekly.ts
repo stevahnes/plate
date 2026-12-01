@@ -1,6 +1,5 @@
 import {
   EMPTY_TOTALS,
-  type ExtrasRules,
   type Goals,
   type MacroTotals,
   type MealLog,
@@ -91,108 +90,6 @@ export function logsInWeek(
   return logs.filter((l) => keys.has(dayKeyForLog(l, tz)));
 }
 
-/*
- * "Extras" — desserts, sweet drinks, fried sides and alcohol. A heuristic keyword
- * match on the meal description, now user-editable via `ExtrasRules` (an `include`
- * list flags an item; an `exclude` match carves it back out, e.g. keep "protein
- * shake" off the list). The rules live in the Settings tab; the goal-chat lets the
- * user tune them. Word boundaries keep short words like "gin" from matching "ginger".
- */
-export const DEFAULT_EXTRA_KEYWORDS: string[] = [
-  // sweets & desserts
-  "cake",
-  "cookie",
-  "biscuit",
-  "pastry",
-  "croissant",
-  "bolo",
-  "gelato",
-  "ice cream",
-  "sorbet",
-  "chocolate",
-  "mousse",
-  "wafer",
-  "muffin",
-  "donut",
-  "doughnut",
-  "waffle",
-  "mooncake",
-  "tang yuan",
-  "financier",
-  "cream puff",
-  "rasmalai",
-  "kaya",
-  "condensed milk",
-  "gummy",
-  "brownie",
-  "pie",
-  "tart",
-  "pudding",
-  "custard",
-  "macaron",
-  "churro",
-  "dessert",
-  // fried sides
-  "fries",
-  "fried chicken",
-  "karaage",
-  "katsu",
-  "youtiao",
-  "tempura",
-  "nugget",
-  // alcohol
-  "whisky",
-  "whiskey",
-  "wine",
-  "beer",
-  "sake",
-  "soju",
-  "cocktail",
-  "gin",
-  "vodka",
-  "rum",
-  "champagne",
-  "prosecco",
-  "cider",
-  "highball",
-  "margarita",
-];
-
-/** The starting extras definition, used until the user adjusts it. */
-export const DEFAULT_EXTRAS_RULES: ExtrasRules = {
-  include: DEFAULT_EXTRA_KEYWORDS,
-  exclude: [],
-};
-
-/** Escapes a keyword for safe use inside a RegExp. */
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function compile(keywords: string[]): RegExp | null {
-  const cleaned = keywords
-    .map((k) => k.trim())
-    .filter(Boolean)
-    .map(escapeRe);
-  if (cleaned.length === 0) return null;
-  return new RegExp(`\\b(${cleaned.join("|")})\\b`, "i");
-}
-
-/**
- * Whether a logged meal counts as an "extra" under the given rules (defaults to
- * the built-in list). `include` flags it; an `exclude` match carves it back out.
- */
-export function isExtra(
-  log: MealLog,
-  rules: ExtrasRules = DEFAULT_EXTRAS_RULES,
-): boolean {
-  const text = log.description || "";
-  const include = compile(rules.include);
-  if (!include || !include.test(text)) return false;
-  const exclude = compile(rules.exclude);
-  return !(exclude && exclude.test(text));
-}
-
 /** Builds the deterministic per-week figures used by the review + dashboard. */
 export function buildWeeklyStats(
   logs: MealLog[],
@@ -271,16 +168,12 @@ export interface FocusProgress {
 /**
  * Live progress of a focus metric against the *in-progress* week's logs. Used by
  * the dashboard. Returns null for `type: "none"` (qualitative focus, no counter).
- * `rules` is accepted for call-site symmetry with the extras-aware helpers; the
- * current metrics are all macro averages, so it isn't read today.
  */
 export function evaluateFocusMetric(
   metric: WeeklyFocusMetric,
   weekLogs: MealLog[],
   tz?: string,
-  rules: ExtrasRules = DEFAULT_EXTRAS_RULES,
 ): FocusProgress | null {
-  void rules;
   if (metric.type === "none") return null;
 
   // Every live metric is a per-day average over the week's logged days so far.

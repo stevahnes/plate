@@ -7,10 +7,8 @@ import {
   cachedSettings,
   cachedWeeklyReviews,
 } from "./queries";
-import { DEFAULT_EXTRAS_RULES } from "./weekly";
 import {
   DEFAULT_GOALS,
-  type ExtrasRules,
   type Goals,
   type MealLog,
   type SavedFood,
@@ -135,23 +133,20 @@ export async function loadLatestReview(): Promise<WeeklyReview | null> {
 export interface LoadedSettings {
   /** The live tracked focus, or null if none set yet (caller falls back to the latest review). */
   activeFocus: WeeklyFocusMetric | null;
-  /** The extras definition — always resolved (defaults when unset). */
-  extrasRules: ExtrasRules;
 }
 
-/** The live weekly plan (active focus + extras rules), with safe defaults. */
+/** The live weekly plan (the active focus), with safe defaults. */
 export async function loadSettings(): Promise<LoadedSettings> {
   if (!isSheetsConfigured()) {
-    return { activeFocus: null, extrasRules: DEFAULT_EXTRAS_RULES };
+    return { activeFocus: null };
   }
   try {
     const s = await cachedSettings();
     return {
       activeFocus: s.activeFocus,
-      extrasRules: s.extrasRules ?? DEFAULT_EXTRAS_RULES,
     };
   } catch (err) {
     console.error("loadSettings failed", err);
-    return { activeFocus: null, extrasRules: DEFAULT_EXTRAS_RULES };
+    return { activeFocus: null };
   }
 }

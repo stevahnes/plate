@@ -19,10 +19,8 @@ import {
 import { saveGoals } from "@/app/actions/goals";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import { SHEETS_TAGS } from "@/lib/queries";
-import { DEFAULT_EXTRAS_RULES } from "@/lib/weekly";
 import { MACROS } from "@/lib/macros";
 import { formatGoalRange } from "@/lib/goals";
-import type { ExtrasRules } from "@/lib/types";
 
 async function assertEditRole(): Promise<void> {
   const editPasscode = process.env.APP_PASSCODE;
@@ -67,16 +65,10 @@ const planChangeSchema = z.object({
     .describe("True only once you and the user have converged on a concrete change to make now."),
   summary: z
     .string()
-    .describe("One short plain-language summary of the change, e.g. 'Stop counting protein shakes as extras and tighten the goal to ≤4.' Empty when has_change is false."),
+    .describe("One short plain-language summary of the change, e.g. 'Raise the protein floor to 150 g and track protein daily.' Empty when has_change is false."),
   focus_metric: focusMetricSchema
     .nullable()
     .describe("The new tracked focus, or null if the focus isn't changing."),
-  extras_add: z
-    .array(z.string())
-    .describe("Keywords to START counting as an extra (e.g. 'boba'). Empty if none."),
-  extras_remove: z
-    .array(z.string())
-    .describe("Keywords to STOP counting as an extra (e.g. 'protein shake'). Empty if none."),
   goals: goalsSchema
     .nullable()
     .describe("New DAILY macro goal ranges, or null if goals aren't changing."),
@@ -112,7 +104,6 @@ async function planContext(): Promise<string> {
   ]);
   const latest = reviews[0] ?? null;
   const focus = settings.activeFocus ?? latest?.focus_metric ?? null;
-  const rules = settings.extrasRules ?? DEFAULT_EXTRAS_RULES;
 
   const goalLines = MACROS.map(
     (m) => `- ${m.label}: ${formatGoalRange(goals[m.key], m.unit)}`,
@@ -134,8 +125,6 @@ async function planContext(): Promise<string> {
 
   return [
     `Current tracked focus: ${focusLine}.`,
-    `Extras definition — counts as an extra if the meal description contains any of: ${rules.include.join(", ") || "(none)"}.`,
-    `Never counts as an extra if it contains: ${rules.exclude.join(", ") || "(none)"}.`,
     "Current daily macro goals:",
     goalLines,
     statsLine,
@@ -170,14 +159,13 @@ export async function discussGoal(args: { messages: ChatTurn[] }): Promise<Discu
           role: "system",
           content:
             "You are the user's friendly, practical nutrition coach. You help them adjust their " +
-            "WEEKLY PLAN: the definition of an 'extra' (desserts/sweet drinks/fried sides/alcohol), " +
-            "the single tracked weekly focus (metric + target + direction), and their daily macro goals. " +
-            "Discuss naturally and ask a clarifying question if the request is ambiguous.\n\n" +
+            "WEEKLY PLAN: the single tracked weekly focus (metric + target + direction) and their daily " +
+            "macro goals. Discuss naturally and ask a clarifying question if the request is ambiguous.\n\n" +
             "Only set proposed_change.has_change = true once you and the user have agreed on a concrete, " +
-            "specific change to make now — then fill the exact new values (focus_metric and/or goals and/or " +
-            "extras_add/extras_remove) and a one-line summary. If you're still discussing or need " +
-            "clarification, set has_change = false, summary = \"\", focus_metric = null, goals = null, and " +
-            "empty extras arrays. Never invent numbers the user didn't agree to. Keep replies short.\n\n" +
+            "specific change to make now — then fill the exact new values (focus_metric and/or goals) and a " +
+            "one-line summary. If you're still discussing or need clarification, set has_change = false, " +
+            "summary = \"\", focus_metric = null, and goals = null. Never invent numbers the user didn't " +
+            "agree to. Keep replies short.\n\n" +
             "focus_metric.type is one of calorie_weekly_avg, protein_daily_avg, carbs_daily_avg, fat_daily_avg, " +
             "cholesterol_daily_avg, fibre_daily_avg, none. Set a sensible unit ('kcal','g','mg') and a short label.\n\n" +
             `Current plan:\n${context}`,
@@ -202,46 +190,13 @@ export interface ApplyResult {
   error?: string;
 }
 
-function mergeExtrasRules(current: ExtrasRules, add: string[], remove: string[]): ExtrasRules {
-  const norm = (s: string) => s.trim();
-  const removeSet = new Set(remove.map((s) => norm(s).toLowerCase()).filter(Boolean));
-  const include = [...current.include, ...add.map(norm)]
-    .filter(Boolean)
-    .filter((k) => !removeSet.has(k.toLowerCase()));
-  const exclude = [...current.exclude, ...remove.map(norm)].filter(Boolean);
-  // De-dupe case-insensitively, keep first spelling.
-  const dedupe = (arr: string[]) => {
-    const seen = new Set<string>();
-    return arr.filter((k) => {
-      const low = k.toLowerCase();
-      if (seen.has(low)) return false;
-      seen.add(low);
-      return true;
-    });
-  };
-  return { include: dedupe(include), exclude: dedupe(exclude) };
-}
-
 /** Persists an agreed change across the app (settings + goals) and busts caches. */
 export async function applyPlanChange(change: PlanChange): Promise<ApplyResult> {
   try {
     await assertEditRole();
 
-    const settingsPatch: {
-      activeFocus?: PlanChange["focus_metric"];
-      extrasRules?: ExtrasRules;
-    } = {};
-
-    if (change.focus_metric) settingsPatch.activeFocus = change.focus_metric;
-
-    if (change.extras_add.length > 0 || change.extras_remove.length > 0) {
-      const current = await getSettings();
-      const rules = current.extrasRules ?? DEFAULT_EXTRAS_RULES;
-      settingsPatch.extrasRules = mergeExtrasRules(rules, change.extras_add, change.extras_remove);
-    }
-
-    if (settingsPatch.activeFocus !== undefined || settingsPatch.extrasRules !== undefined) {
-      await saveSettings(settingsPatch);
+    if (change.focus_metric) {
+      await saveSettings({ activeFocus: change.focus_metric });
       updateTag(SHEETS_TAGS.settings);
     }
 

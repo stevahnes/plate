@@ -61,7 +61,6 @@ async function WeeklySection({
       isEditor={isEditor}
       aiConfigured={aiConfigured}
       activeFocus={activeFocus}
-      extrasRules={settings.extrasRules}
     />
   );
 }

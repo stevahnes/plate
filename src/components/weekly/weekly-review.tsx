@@ -23,7 +23,6 @@ import { addDaysKey, completedWeekStart } from "@/lib/weekly";
 import { cn, formatNumber } from "@/lib/utils";
 import { GoalChat } from "@/components/weekly/goal-chat";
 import type {
-  ExtrasRules,
   Goals,
   WeeklyFocusMetric,
   WeeklyReview,
@@ -56,14 +55,12 @@ export function WeeklyReviewView({
   isEditor,
   aiConfigured,
   activeFocus,
-  extrasRules,
 }: {
   reviews: WeeklyReview[];
   goals: Goals;
   isEditor: boolean;
   aiConfigured: boolean;
   activeFocus: WeeklyFocusMetric | null;
-  extrasRules: ExtrasRules;
 }) {
   const isClient = useIsClient();
   const [reviews, setReviews] = useState<WeeklyReview[]>(initialReviews);
@@ -195,7 +192,7 @@ export function WeeklyReviewView({
       )}
 
       {isEditor && aiConfigured && (
-        <GoalChat goals={goals} currentFocus={activeFocus} extrasRules={extrasRules} />
+        <GoalChat goals={goals} currentFocus={activeFocus} />
       )}
     </div>
   );

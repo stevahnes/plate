@@ -64,7 +64,6 @@ async function WeeklyFocusSection() {
       review={review}
       logs={logs}
       activeFocus={settings.activeFocus}
-      extrasRules={settings.extrasRules}
     />
   );
 }
