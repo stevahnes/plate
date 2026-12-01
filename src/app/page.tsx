@@ -6,7 +6,7 @@ import { SuggestionWidget } from "@/components/dashboard/suggestion-widget";
 import { PrioritiesPanel, PrioritiesSkeleton } from "@/components/dashboard/priorities-panel";
 import { WeeklyFocusWidget } from "@/components/dashboard/weekly-focus-widget";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadData, loadLatestReview } from "@/lib/data";
+import { loadData, loadLatestReview, loadSettings } from "@/lib/data";
 import { isSheetsConfigured } from "@/lib/sheets";
 
 export const dynamic = "force-dynamic";
@@ -54,8 +54,19 @@ async function PrioritiesSection() {
 }
 
 async function WeeklyFocusSection() {
-  const [{ logs }, review] = await Promise.all([loadData(), loadLatestReview()]);
-  return <WeeklyFocusWidget review={review} logs={logs} />;
+  const [{ logs }, review, settings] = await Promise.all([
+    loadData(),
+    loadLatestReview(),
+    loadSettings(),
+  ]);
+  return (
+    <WeeklyFocusWidget
+      review={review}
+      logs={logs}
+      activeFocus={settings.activeFocus}
+      extrasRules={settings.extrasRules}
+    />
+  );
 }
 
 function WidgetSkeleton() {

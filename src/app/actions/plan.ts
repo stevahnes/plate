@@ -36,10 +36,11 @@ async function assertEditRole(): Promise<void> {
 
 const focusMetricSchema = z.object({
   type: z.enum([
-    "extras_count",
     "calorie_weekly_avg",
     "protein_daily_avg",
+    "carbs_daily_avg",
     "fat_daily_avg",
+    "cholesterol_daily_avg",
     "fibre_daily_avg",
     "none",
   ]),
@@ -122,10 +123,11 @@ async function planContext(): Promise<string> {
     : "none set";
 
   const statsLine = latest?.stats
-    ? `Last reviewed week: ${latest.stats.extrasCount} extras (${latest.stats.extrasCalories} kcal), ` +
-      `avg ${Math.round(latest.stats.averages.calories)} kcal / ${Math.round(
+    ? `Last reviewed week: avg ${Math.round(latest.stats.averages.calories)} kcal / ${Math.round(
         latest.stats.averages.protein_g,
-      )}g protein / ${Math.round(latest.stats.averages.fats_g)}g fat / ${Math.round(
+      )}g protein / ${Math.round(latest.stats.averages.carbs_g)}g carbs / ${Math.round(
+        latest.stats.averages.fats_g,
+      )}g fat / ${Math.round(latest.stats.averages.cholesterol_mg)}mg cholesterol / ${Math.round(
         latest.stats.averages.fibre_g,
       )}g fibre over ${latest.stats.loggedDays} logged days.`
     : "No reviewed week yet.";
@@ -176,8 +178,8 @@ export async function discussGoal(args: { messages: ChatTurn[] }): Promise<Discu
             "extras_add/extras_remove) and a one-line summary. If you're still discussing or need " +
             "clarification, set has_change = false, summary = \"\", focus_metric = null, goals = null, and " +
             "empty extras arrays. Never invent numbers the user didn't agree to. Keep replies short.\n\n" +
-            "focus_metric.type is one of extras_count, calorie_weekly_avg, protein_daily_avg, fat_daily_avg, " +
-            "fibre_daily_avg, none. Set a sensible unit ('extras','kcal','g') and a short label.\n\n" +
+            "focus_metric.type is one of calorie_weekly_avg, protein_daily_avg, carbs_daily_avg, fat_daily_avg, " +
+            "cholesterol_daily_avg, fibre_daily_avg, none. Set a sensible unit ('kcal','g','mg') and a short label.\n\n" +
             `Current plan:\n${context}`,
         },
         ...args.messages.map((t) => ({ role: t.role, content: t.text })),

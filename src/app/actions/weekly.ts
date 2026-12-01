@@ -14,6 +14,7 @@ import {
   getActiveGoals,
   getLogs,
   getWeeklyReview,
+  saveSettings,
   upsertWeeklyReview,
 } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
@@ -200,7 +201,11 @@ export async function generateWeeklyReview(args: {
     };
 
     await upsertWeeklyReview(review);
+    // Seed the live tracked focus from this review so the dashboard has a stable
+    // goal (the user can later override it via the "Adjust my goal with AI" chat).
+    await saveSettings({ activeFocus: object.focus_metric });
     updateTag(SHEETS_TAGS.weeklyReviews);
+    updateTag(SHEETS_TAGS.settings);
     revalidatePath("/weekly");
     revalidatePath("/");
 

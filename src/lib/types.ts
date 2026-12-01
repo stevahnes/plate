@@ -194,6 +194,18 @@ export interface WeeklyFocusMetric {
   label: string;
 }
 
+/**
+ * The editable definition of what counts as an "extra" (dessert / sweet drink /
+ * fried side / alcohol). Matched against a meal's description: `include` keywords
+ * flag it, an `exclude` keyword overrides (so broad matches can be carved out,
+ * e.g. exclude "protein shake"). Persisted in the Settings tab; both the
+ * dashboard counter and the weekly review read it.
+ */
+export interface ExtrasRules {
+  include: string[];
+  exclude: string[];
+}
+
 export type WeeklySnippetStatus = "good" | "warn" | "bad" | "neutral";
 
 /** A single TL;DR card at the top of the review. */
