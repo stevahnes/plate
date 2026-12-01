@@ -21,8 +21,11 @@ import { MACROS } from "@/lib/macros";
 import { formatGoalRange } from "@/lib/goals";
 import { addDaysKey, completedWeekStart } from "@/lib/weekly";
 import { cn, formatNumber } from "@/lib/utils";
+import { GoalChat } from "@/components/weekly/goal-chat";
 import type {
+  ExtrasRules,
   Goals,
+  WeeklyFocusMetric,
   WeeklyReview,
   WeeklySnippet,
   WeeklyStats,
@@ -52,11 +55,15 @@ export function WeeklyReviewView({
   goals,
   isEditor,
   aiConfigured,
+  activeFocus,
+  extrasRules,
 }: {
   reviews: WeeklyReview[];
   goals: Goals;
   isEditor: boolean;
   aiConfigured: boolean;
+  activeFocus: WeeklyFocusMetric | null;
+  extrasRules: ExtrasRules;
 }) {
   const isClient = useIsClient();
   const [reviews, setReviews] = useState<WeeklyReview[]>(initialReviews);
@@ -185,6 +192,10 @@ export function WeeklyReviewView({
         />
       ) : (
         <EmptyState title="No review yet" body="Generate this week's review to get started." />
+      )}
+
+      {isEditor && aiConfigured && (
+        <GoalChat goals={goals} currentFocus={activeFocus} extrasRules={extrasRules} />
       )}
     </div>
   );

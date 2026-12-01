@@ -8,7 +8,7 @@ import { TodayMeals } from "@/components/dashboard/today-meals";
 import { TodaySummary, TodaySummarySkeleton } from "@/components/dashboard/today-summary";
 import { WeeklyFocusWidget } from "@/components/dashboard/weekly-focus-widget";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadData, loadLatestReview } from "@/lib/data";
+import { loadData, loadLatestReview, loadSettings } from "@/lib/data";
 import { isSheetsConfigured } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
@@ -63,8 +63,19 @@ async function TodaySummarySection() {
 }
 
 async function WeeklyFocusSection() {
-  const [{ logs }, review] = await Promise.all([loadData(), loadLatestReview()]);
-  return <WeeklyFocusWidget review={review} logs={logs} />;
+  const [{ logs }, review, settings] = await Promise.all([
+    loadData(),
+    loadLatestReview(),
+    loadSettings(),
+  ]);
+  return (
+    <WeeklyFocusWidget
+      review={review}
+      logs={logs}
+      activeFocus={settings.activeFocus}
+      extrasRules={settings.extrasRules}
+    />
+  );
 }
 
 async function TodayMealsSection({ isEditor }: { isEditor: boolean }) {

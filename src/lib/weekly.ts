@@ -1,5 +1,6 @@
 import {
   EMPTY_TOTALS,
+  type ExtrasRules,
   type Goals,
   type MacroTotals,
   type MealLog,
@@ -91,7 +92,7 @@ export function logsInWeek(logs: MealLog[], weekStart: string, tz?: string): Mea
  * always agree). The AI review can itemise further in prose. Tune the list
  * freely — word boundaries keep short words like "gin" from matching "ginger".
  */
-export const EXTRA_KEYWORDS: string[] = [
+export const DEFAULT_EXTRA_KEYWORDS: string[] = [
   // sweets & desserts
   "cake", "cookie", "biscuit", "pastry", "croissant", "bolo", "gelato",
   "ice cream", "sorbet", "chocolate", "mousse", "wafer", "muffin", "donut",
@@ -105,11 +106,33 @@ export const EXTRA_KEYWORDS: string[] = [
   "vodka", "rum", "champagne", "prosecco", "cider", "highball", "margarita",
 ];
 
-const EXTRA_REGEX = new RegExp(`\\b(${EXTRA_KEYWORDS.join("|")})\\b`, "i");
+/** The starting extras definition, used until the user adjusts it. */
+export const DEFAULT_EXTRAS_RULES: ExtrasRules = {
+  include: DEFAULT_EXTRA_KEYWORDS,
+  exclude: [],
+};
 
-/** Whether a logged meal counts as a dessert/alcohol/fried "extra". */
-export function isExtra(log: MealLog): boolean {
-  return EXTRA_REGEX.test(log.description || "");
+/** Escapes a keyword for safe use inside a RegExp. */
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function compile(keywords: string[]): RegExp | null {
+  const cleaned = keywords.map((k) => k.trim()).filter(Boolean).map(escapeRe);
+  if (cleaned.length === 0) return null;
+  return new RegExp(`\\b(${cleaned.join("|")})\\b`, "i");
+}
+
+/**
+ * Whether a logged meal counts as an "extra" under the given rules (defaults to
+ * the built-in list). `include` flags it; an `exclude` match carves it back out.
+ */
+export function isExtra(log: MealLog, rules: ExtrasRules = DEFAULT_EXTRAS_RULES): boolean {
+  const text = log.description || "";
+  const include = compile(rules.include);
+  if (!include || !include.test(text)) return false;
+  const exclude = compile(rules.exclude);
+  return !(exclude && exclude.test(text));
 }
 
 /** Builds the deterministic per-week figures used by the review + dashboard. */
@@ -118,6 +141,7 @@ export function buildWeeklyStats(
   weekStart: string,
   goals: Goals,
   tz?: string,
+  rules: ExtrasRules = DEFAULT_EXTRAS_RULES,
 ): WeeklyStats {
   const keys = weekDayKeys(weekStart);
   const byDay = new Map<string, MealLog[]>();
@@ -150,7 +174,7 @@ export function buildWeeklyStats(
     ceiling > 0 ? loggedStats.filter((d) => d.calories > ceiling).length : 0;
 
   const extras: WeeklyExtra[] = logsInWeek(logs, weekStart, tz)
-    .filter(isExtra)
+    .filter((l) => isExtra(l, rules))
     .map((l) => ({
       description: l.description,
       date: dayKeyForLog(l, tz),
@@ -219,13 +243,14 @@ export function evaluateFocusMetric(
   metric: WeeklyFocusMetric,
   weekLogs: MealLog[],
   tz?: string,
+  rules: ExtrasRules = DEFAULT_EXTRAS_RULES,
 ): FocusProgress | null {
   if (metric.type === "none") return null;
 
   let current = 0;
   let contributors: FocusContributor[] = [];
   if (metric.type === "extras_count") {
-    const extras = weekLogs.filter(isExtra);
+    const extras = weekLogs.filter((l) => isExtra(l, rules));
     current = extras.length;
     // Name the items that moved the counter, biggest first (same ordering the
     // weekly review uses), so the dashboard can show *what* the extras were.

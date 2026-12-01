@@ -2,6 +2,7 @@ import "server-only";
 import { google, sheets_v4 } from "googleapis";
 import {
   DEFAULT_GOALS,
+  type ExtrasRules,
   type GoalRange,
   type Goals,
   type MacroKey,
@@ -9,6 +10,7 @@ import {
   type MealType,
   type SavedFood,
   type UsageRecord,
+  type WeeklyFocusMetric,
   type WeeklyReview,
 } from "./types";
 import { MACROS, type GoalKind } from "./macros";
@@ -18,6 +20,7 @@ const GOALS_SHEET = "Goals";
 const USAGE_SHEET = "Usage";
 const SAVED_FOODS_SHEET = "SavedFoods";
 const WEEKLY_REVIEWS_SHEET = "WeeklyReviews";
+const SETTINGS_SHEET = "Settings";
 
 /** Macro columns, in the canonical order they appear in the Goals sheet. */
 const GOAL_MACROS: MacroKey[] = [
@@ -105,6 +108,9 @@ const WEEKLY_REVIEWS_HEADER = [
   "body_json",
 ];
 
+/** Single-row document holding the live "weekly plan" (focus + extras rules). */
+const SETTINGS_HEADER = ["updated_at", "active_focus_json", "extras_rules_json"];
+
 /** True when the service account + spreadsheet env vars are present. */
 export function isSheetsConfigured(): boolean {
   return Boolean(
@@ -169,6 +175,7 @@ export async function ensureSheets(): Promise<void> {
     USAGE_SHEET,
     SAVED_FOODS_SHEET,
     WEEKLY_REVIEWS_SHEET,
+    SETTINGS_SHEET,
   ]) {
     if (!existing.has(title)) {
       requests.push({ addSheet: { properties: { title } } });
@@ -185,6 +192,7 @@ export async function ensureSheets(): Promise<void> {
   await ensureHeader(sheets, USAGE_SHEET, USAGE_HEADER);
   await ensureHeader(sheets, SAVED_FOODS_SHEET, SAVED_FOODS_HEADER);
   await ensureHeader(sheets, WEEKLY_REVIEWS_SHEET, WEEKLY_REVIEWS_HEADER);
+  await ensureHeader(sheets, SETTINGS_SHEET, SETTINGS_HEADER);
   await ensureGoalsSchema(sheets);
 }
 
@@ -787,4 +795,82 @@ async function ensureWeeklyReviewsTab(sheets: sheets_v4.Sheets): Promise<void> {
   }
   await ensureHeader(sheets, WEEKLY_REVIEWS_SHEET, WEEKLY_REVIEWS_HEADER);
   weeklyReviewsTabReady = true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings — the live "weekly plan" (single-row document)            */
+/* ------------------------------------------------------------------ */
+
+export interface StoredSettings {
+  activeFocus: WeeklyFocusMetric | null;
+  extrasRules: ExtrasRules | null;
+}
+
+/** Reads the single-row Settings document. Missing tab/row → nulls. */
+export async function getSettings(): Promise<StoredSettings> {
+  if (!isSheetsConfigured()) return { activeFocus: null, extrasRules: null };
+  const sheets = getClient();
+  let row: unknown[] | undefined;
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId(),
+      range: `${SETTINGS_SHEET}!A2:C2`,
+    });
+    row = (res.data.values ?? [])[0];
+  } catch (err) {
+    if (isMissingRangeError(err)) return { activeFocus: null, extrasRules: null };
+    throw err;
+  }
+  if (!row) return { activeFocus: null, extrasRules: null };
+  return {
+    activeFocus: parseJson(row[1], null as WeeklyFocusMetric | null),
+    extrasRules: parseJson(row[2], null as ExtrasRules | null),
+  };
+}
+
+let settingsTabReady = false;
+
+/** Creates the Settings tab + header if missing. Cached per instance. */
+async function ensureSettingsTab(sheets: sheets_v4.Sheets): Promise<void> {
+  if (settingsTabReady) return;
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
+  const exists = (meta.data.sheets ?? []).some(
+    (s) => s.properties?.title === SETTINGS_SHEET,
+  );
+  if (!exists) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: sheetId(),
+      requestBody: { requests: [{ addSheet: { properties: { title: SETTINGS_SHEET } } }] },
+    });
+  }
+  await ensureHeader(sheets, SETTINGS_SHEET, SETTINGS_HEADER);
+  settingsTabReady = true;
+}
+
+/** Upserts the single Settings row, merging the given fields over what's stored. */
+export async function saveSettings(partial: {
+  activeFocus?: WeeklyFocusMetric | null;
+  extrasRules?: ExtrasRules | null;
+}): Promise<void> {
+  const sheets = getClient();
+  await ensureSettingsTab(sheets);
+  const current = await getSettings();
+  const activeFocus =
+    partial.activeFocus !== undefined ? partial.activeFocus : current.activeFocus;
+  const extrasRules =
+    partial.extrasRules !== undefined ? partial.extrasRules : current.extrasRules;
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: sheetId(),
+    range: `${SETTINGS_SHEET}!A2:C2`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          new Date().toISOString(),
+          JSON.stringify(activeFocus ?? null),
+          JSON.stringify(extrasRules ?? null),
+        ],
+      ],
+    },
+  });
 }

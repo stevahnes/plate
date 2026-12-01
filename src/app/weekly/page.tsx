@@ -4,7 +4,7 @@ import { CalendarRange } from "lucide-react";
 import { ConfigBanner } from "@/components/config-banner";
 import { ErrorBanner } from "@/components/error-banner";
 import { WeeklyReviewView, ReviewSkeleton } from "@/components/weekly/weekly-review";
-import { loadWeekly } from "@/lib/data";
+import { loadWeekly, loadSettings } from "@/lib/data";
 import { isSheetsConfigured } from "@/lib/sheets";
 import { isAIConfigured } from "@/lib/ai";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
@@ -52,13 +52,16 @@ async function WeeklySection({
   isEditor: boolean;
   aiConfigured: boolean;
 }) {
-  const { goals, reviews } = await loadWeekly();
+  const [{ goals, reviews }, settings] = await Promise.all([loadWeekly(), loadSettings()]);
+  const activeFocus = settings.activeFocus ?? reviews[0]?.focus_metric ?? null;
   return (
     <WeeklyReviewView
       reviews={reviews}
       goals={goals}
       isEditor={isEditor}
       aiConfigured={aiConfigured}
+      activeFocus={activeFocus}
+      extrasRules={settings.extrasRules}
     />
   );
 }

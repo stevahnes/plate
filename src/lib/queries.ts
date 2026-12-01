@@ -5,6 +5,7 @@ import {
   getActiveGoals,
   getLogs,
   getSavedFoods,
+  getSettings,
   getWeeklyReviews,
 } from "./sheets";
 
@@ -18,6 +19,7 @@ export const SHEETS_TAGS = {
   goals: "sheets:goals",
   savedFoods: "sheets:saved-foods",
   weeklyReviews: "sheets:weekly-reviews",
+  settings: "sheets:settings",
 } as const;
 
 // A short safety-net TTL — the real freshness guarantee is the per-tag bust on
@@ -54,6 +56,13 @@ export const cachedSavedFoods = cache(
 export const cachedWeeklyReviews = cache(
   unstable_cache(getWeeklyReviews, ["sheets-weekly-reviews"], {
     tags: [SHEETS_TAGS.weeklyReviews],
+    revalidate: REVALIDATE,
+  }),
+);
+
+export const cachedSettings = cache(
+  unstable_cache(getSettings, ["sheets-settings"], {
+    tags: [SHEETS_TAGS.settings],
     revalidate: REVALIDATE,
   }),
 );
