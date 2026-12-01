@@ -43,6 +43,13 @@
   --cholesterol: oklch(0.62 0.16 150);
   --fibre: oklch(0.6 0.13 190);
 
+  /* Meal-type accents (identity for log groups — distinct from macro palette) */
+  --meal-breakfast: oklch(0.72 0.15 70);
+  --meal-lunch: oklch(0.68 0.16 140);
+  --meal-dinner: oklch(0.56 0.16 285);
+  --meal-snack: oklch(0.66 0.18 10);
+  --meal-drinks: oklch(0.66 0.12 220);
+
   /* Brand gradient + surface/elevation treatment (Electric Emerald) */
   --gradient-brand: linear-gradient(135deg, oklch(0.66 0.16 162), oklch(0.72 0.11 192));
   --gradient-brand-soft: linear-gradient(
@@ -93,6 +100,12 @@
   --fats: oklch(0.74 0.16 320);
   --cholesterol: oklch(0.68 0.16 150);
   --fibre: oklch(0.7 0.12 190);
+
+  --meal-breakfast: oklch(0.78 0.14 70);
+  --meal-lunch: oklch(0.74 0.15 140);
+  --meal-dinner: oklch(0.66 0.15 285);
+  --meal-snack: oklch(0.72 0.17 10);
+  --meal-drinks: oklch(0.72 0.12 220);
 
   --gradient-brand: linear-gradient(135deg, oklch(0.7 0.16 162), oklch(0.76 0.11 192));
   --gradient-brand-soft: linear-gradient(

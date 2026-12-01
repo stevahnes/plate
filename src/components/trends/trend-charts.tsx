@@ -2,8 +2,6 @@
 
 import { useMemo, useState } from "react";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -19,25 +17,20 @@ import {
 } from "recharts";
 import { Flame } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { MACROS } from "@/lib/macros";
+import { MACROS, MACRO_BY_KEY } from "@/lib/macros";
 import { averageTotals, lastNDaysTotals } from "@/lib/nutrition";
 import { formatGoalRange } from "@/lib/goals";
 import { cn, formatNumber } from "@/lib/utils";
-import type { Goals, MealLog } from "@/lib/types";
+import type { Goals, MacroKey, MealLog } from "@/lib/types";
 import { ClientOnly } from "@/components/client-only";
+import { MacroAreaChart } from "@/components/trends/macro-area-chart";
+import { axisTick, tooltipStyle } from "@/components/trends/chart-style";
 
 const RANGES = [7, 14, 30] as const;
 type Range = (typeof RANGES)[number];
 
-const tooltipStyle = {
-  borderRadius: 10,
-  border: "1px solid var(--border)",
-  background: "var(--popover)",
-  color: "var(--popover-foreground)",
-  fontSize: 12,
-} as const;
-
-const axisTick = { fontSize: 11, fill: "var(--muted-foreground)" } as const;
+/** Macros stacked in the distribution chart (fibre is a component of carbs). */
+const DISTRIBUTION_KEYS: MacroKey[] = ["protein_g", "carbs_g", "fats_g"];
 
 /**
  * Takes raw logs rather than pre-bucketed days — the day each log belongs to and
@@ -171,9 +164,19 @@ export function TrendCharts({ logs, goals }: { logs: MealLog[]; goals: Goals }) 
                   formatter={(v, name) => [`${formatNumber(Number(v))} g`, name]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="protein_g" name="Protein" stackId="m" fill="var(--protein)" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="carbs_g" name="Carbs" stackId="m" fill="var(--carbs)" />
-                <Bar dataKey="fats_g" name="Fats" stackId="m" fill="var(--fats)" radius={[4, 4, 0, 0]} />
+                {DISTRIBUTION_KEYS.map((key, i) => {
+                  const m = MACRO_BY_KEY[key];
+                  return (
+                    <Bar
+                      key={key}
+                      dataKey={key}
+                      name={m.label}
+                      stackId="m"
+                      fill={m.color}
+                      radius={i === DISTRIBUTION_KEYS.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]}
+                    />
+                  );
+                })}
               </BarChart>
             </ResponsiveContainer>
             </ClientOnly>
@@ -181,50 +184,9 @@ export function TrendCharts({ logs, goals }: { logs: MealLog[]; goals: Goals }) 
         </CardContent>
       </Card>
 
-      {/* Cholesterol area */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Cholesterol</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="h-48 w-full">
-            <ClientOnly>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={sliced} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="cholFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--cholesterol)" stopOpacity={0.4} />
-                    <stop offset="100%" stopColor="var(--cholesterol)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} />
-                <YAxis tickLine={false} axisLine={false} tick={axisTick} width={44} />
-                <Tooltip
-                  contentStyle={tooltipStyle}
-                  formatter={(v) => [`${formatNumber(Number(v))} mg`, "Cholesterol"]}
-                />
-                {goals.cholesterol_mg.max > 0 && (
-                  <ReferenceLine
-                    y={goals.cholesterol_mg.max}
-                    stroke="var(--cholesterol)"
-                    strokeDasharray="5 5"
-                    label={{ value: "Ceiling", position: "right", fontSize: 10, fill: "var(--muted-foreground)" }}
-                  />
-                )}
-                <Area
-                  type="monotone"
-                  dataKey="cholesterol_mg"
-                  stroke="var(--cholesterol)"
-                  strokeWidth={2}
-                  fill="url(#cholFill)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-            </ClientOnly>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Cholesterol + fibre — one reusable macro area chart each */}
+      <MacroAreaChart data={sliced} macro={MACRO_BY_KEY.cholesterol_mg} range={goals.cholesterol_mg} />
+      <MacroAreaChart data={sliced} macro={MACRO_BY_KEY.fibre_g} range={goals.fibre_g} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { Flame } from "lucide-react";
 import { MACROS } from "@/lib/macros";
-import { formatNumber } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 import type { MacroKey } from "@/lib/types";
 
 /** Compact macro/calorie pill badges — used on log cards and saved-food rows. */
@@ -24,6 +24,39 @@ export function MacroPills({ log }: { log: Record<MacroKey, number> }) {
           }}
         >
           {m.short} {formatNumber(log[m.key])}{m.unit}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Compact single-line macro readout (no calories — that's shown separately as a
+ * headline figure). Used on Daily Log cards; wraps gracefully on narrow screens.
+ */
+export function MacroInline({
+  log,
+  className,
+}: {
+  log: Record<MacroKey, number>;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums",
+        className,
+      )}
+    >
+      {MACROS.filter((m) => m.key !== "calories").map((m) => (
+        <span key={m.key} className="inline-flex items-center gap-1">
+          <span className="font-medium" style={{ color: m.color }}>
+            {m.short}
+          </span>
+          <span className="text-muted-foreground">
+            {formatNumber(log[m.key])}
+            {m.unit}
+          </span>
         </span>
       ))}
     </div>

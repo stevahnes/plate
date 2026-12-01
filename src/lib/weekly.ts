@@ -1,11 +1,9 @@
 import {
   EMPTY_TOTALS,
-  type ExtrasRules,
   type Goals,
   type MacroTotals,
   type MealLog,
   type WeeklyDayStat,
-  type WeeklyExtra,
   type WeeklyFocusMetric,
   type WeeklyStats,
 } from "./types";
@@ -17,8 +15,8 @@ import { dateKeyInZone, dateKeyFromTimestamp, toDateKey } from "./utils";
  * all arithmetic is done in UTC to stay free of the viewer's local offset (the
  * *bucketing* of a log into a day still honours the viewer's/caller's zone via
  * `dayKeyForLog`). This file is deliberately NOT `server-only`: the dashboard
- * widget and the generate-review server action both use it, so the extras count
- * stays identical in both places.
+ * widget and the generate-review server action both use it, so the weekly figures
+ * stay identical in both places.
  */
 
 function pad(n: number): string {
@@ -85,63 +83,12 @@ export function logsInWeek(logs: MealLog[], weekStart: string, tz?: string): Mea
   return logs.filter((l) => keys.has(dayKeyForLog(l, tz)));
 }
 
-/*
- * "Extras" — desserts, sweet drinks, fried sides and alcohol. This is a
- * heuristic keyword match on the meal description; it is the single source of
- * truth for the extras COUNT (so the dashboard counter and the weekly review
- * always agree). The AI review can itemise further in prose. Tune the list
- * freely — word boundaries keep short words like "gin" from matching "ginger".
- */
-export const DEFAULT_EXTRA_KEYWORDS: string[] = [
-  // sweets & desserts
-  "cake", "cookie", "biscuit", "pastry", "croissant", "bolo", "gelato",
-  "ice cream", "sorbet", "chocolate", "mousse", "wafer", "muffin", "donut",
-  "doughnut", "waffle", "mooncake", "tang yuan", "financier", "cream puff",
-  "rasmalai", "kaya", "condensed milk", "gummy", "brownie", "pie", "tart",
-  "pudding", "custard", "macaron", "churro", "dessert",
-  // fried sides
-  "fries", "fried chicken", "karaage", "katsu", "youtiao", "tempura", "nugget",
-  // alcohol
-  "whisky", "whiskey", "wine", "beer", "sake", "soju", "cocktail", "gin",
-  "vodka", "rum", "champagne", "prosecco", "cider", "highball", "margarita",
-];
-
-/** The starting extras definition, used until the user adjusts it. */
-export const DEFAULT_EXTRAS_RULES: ExtrasRules = {
-  include: DEFAULT_EXTRA_KEYWORDS,
-  exclude: [],
-};
-
-/** Escapes a keyword for safe use inside a RegExp. */
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function compile(keywords: string[]): RegExp | null {
-  const cleaned = keywords.map((k) => k.trim()).filter(Boolean).map(escapeRe);
-  if (cleaned.length === 0) return null;
-  return new RegExp(`\\b(${cleaned.join("|")})\\b`, "i");
-}
-
-/**
- * Whether a logged meal counts as an "extra" under the given rules (defaults to
- * the built-in list). `include` flags it; an `exclude` match carves it back out.
- */
-export function isExtra(log: MealLog, rules: ExtrasRules = DEFAULT_EXTRAS_RULES): boolean {
-  const text = log.description || "";
-  const include = compile(rules.include);
-  if (!include || !include.test(text)) return false;
-  const exclude = compile(rules.exclude);
-  return !(exclude && exclude.test(text));
-}
-
 /** Builds the deterministic per-week figures used by the review + dashboard. */
 export function buildWeeklyStats(
   logs: MealLog[],
   weekStart: string,
   goals: Goals,
   tz?: string,
-  rules: ExtrasRules = DEFAULT_EXTRAS_RULES,
 ): WeeklyStats {
   const keys = weekDayKeys(weekStart);
   const byDay = new Map<string, MealLog[]>();
@@ -173,15 +120,6 @@ export function buildWeeklyStats(
   const daysOverCalorieCeiling =
     ceiling > 0 ? loggedStats.filter((d) => d.calories > ceiling).length : 0;
 
-  const extras: WeeklyExtra[] = logsInWeek(logs, weekStart, tz)
-    .filter((l) => isExtra(l, rules))
-    .map((l) => ({
-      description: l.description,
-      date: dayKeyForLog(l, tz),
-      calories: Math.round(l.calories),
-    }))
-    .sort((a, b) => b.calories - a.calories);
-
   return {
     week_start: weekStart,
     week_end: addDaysKey(weekStart, 6),
@@ -190,9 +128,6 @@ export function buildWeeklyStats(
     totals,
     loggedDays: loggedStats.length,
     daysOverCalorieCeiling,
-    extras,
-    extrasCount: extras.length,
-    extrasCalories: extras.reduce((s, e) => s + e.calories, 0),
   };
 }
 
@@ -210,13 +145,6 @@ function averageOf(days: MacroTotals[]): MacroTotals {
   };
 }
 
-export interface FocusContributor {
-  /** The logged item's description, e.g. "Glass of red wine". */
-  label: string;
-  /** Short context, e.g. "Sat · 125 kcal". */
-  detail: string;
-}
-
 export interface FocusProgress {
   type: WeeklyFocusMetric["type"];
   label: string;
@@ -228,11 +156,6 @@ export interface FocusProgress {
   ratio: number;
   status: "good" | "warn" | "bad" | "neutral";
   caption: string;
-  /**
-   * The specific logged items driving the count — populated for `extras_count`
-   * (the discrete items that moved the counter), empty for average-based metrics.
-   */
-  contributors: FocusContributor[];
 }
 
 /**
@@ -243,48 +166,27 @@ export function evaluateFocusMetric(
   metric: WeeklyFocusMetric,
   weekLogs: MealLog[],
   tz?: string,
-  rules: ExtrasRules = DEFAULT_EXTRAS_RULES,
 ): FocusProgress | null {
   if (metric.type === "none") return null;
 
+  // Every live metric is a per-day average over the week's logged days so far.
   let current = 0;
-  let contributors: FocusContributor[] = [];
-  if (metric.type === "extras_count") {
-    const extras = weekLogs.filter((l) => isExtra(l, rules));
-    current = extras.length;
-    // Name the items that moved the counter, biggest first (same ordering the
-    // weekly review uses), so the dashboard can show *what* the extras were.
-    contributors = extras
-      .map((l) => {
-        const day = keyToUTCDate(dayKeyForLog(l, tz)).toLocaleDateString("en-US", {
-          weekday: "short",
-          timeZone: "UTC",
-        });
-        const kcal = Math.round(l.calories);
-        return {
-          label: l.description,
-          detail: kcal > 0 ? `${day} · ${kcal} kcal` : day,
-          _kcal: kcal,
-        };
-      })
-      .sort((a, b) => b._kcal - a._kcal)
-      .map(({ label, detail }) => ({ label, detail }));
-  } else {
-    // Per-day averages over logged days so far this week.
-    const byDay = new Map<string, MealLog[]>();
-    for (const l of weekLogs) {
-      const k = dayKeyForLog(l, tz);
-      const arr = byDay.get(k) ?? [];
-      arr.push(l);
-      byDay.set(k, arr);
-    }
-    const perDay = [...byDay.values()].map((d) => sumTotals(d));
-    const avg = averageOf(perDay);
-    if (metric.type === "calorie_weekly_avg") current = Math.round(avg.calories);
-    else if (metric.type === "protein_daily_avg") current = Math.round(avg.protein_g);
-    else if (metric.type === "fat_daily_avg") current = Math.round(avg.fats_g);
-    else if (metric.type === "fibre_daily_avg") current = Math.round(avg.fibre_g);
+  const byDay = new Map<string, MealLog[]>();
+  for (const l of weekLogs) {
+    const k = dayKeyForLog(l, tz);
+    const arr = byDay.get(k) ?? [];
+    arr.push(l);
+    byDay.set(k, arr);
   }
+  const perDay = [...byDay.values()].map((d) => sumTotals(d));
+  const avg = averageOf(perDay);
+  if (metric.type === "calorie_weekly_avg") current = Math.round(avg.calories);
+  else if (metric.type === "protein_daily_avg") current = Math.round(avg.protein_g);
+  else if (metric.type === "carbs_daily_avg") current = Math.round(avg.carbs_g);
+  else if (metric.type === "fat_daily_avg") current = Math.round(avg.fats_g);
+  else if (metric.type === "cholesterol_daily_avg") current = Math.round(avg.cholesterol_mg);
+  else if (metric.type === "fibre_daily_avg") current = Math.round(avg.fibre_g);
+  // Any unrecognized (e.g. a legacy stored metric) leaves current = 0 gracefully.
 
   const target = metric.target;
   const ratio = target > 0 ? current / target : 0;
@@ -316,6 +218,5 @@ export function evaluateFocusMetric(
     ratio,
     status,
     caption,
-    contributors,
   };
 }

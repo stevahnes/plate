@@ -1,8 +1,9 @@
 # Plate — AI Meal Tracker
 
 Frictionless meal logging. Snap a photo of your food (or a menu), add an optional note,
-and an AI model estimates the nutritional profile — Calories, Protein, Carbs, Fats, and
-Cholesterol. Everything is stored in a Google Sheet that acts as a lightweight database.
+and an AI model estimates the nutritional profile — Calories, Protein, Carbs, Fats,
+Cholesterol, and Fibre. Everything is stored in a Google Sheet that acts as a lightweight
+database.
 
 Built with **Next.js (App Router)**, **Tailwind CSS** + shadcn-style UI, the **Vercel AI SDK**
 (`ai` + `@ai-sdk/openai`, using `gpt-5.4-mini`), **Google Sheets** via `googleapis`, **Recharts**,
@@ -12,14 +13,15 @@ and **Lucide** icons.
 
 ## Features
 
-| Route     | Description                                                                                                                         |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `/`       | Dashboard — calorie ring, macro progress bars, 7-day calorie sparkline vs. goal, and an AI meal suggestion widget.                  |
-| `/add`    | The AI logger — upload a photo + notes + location, get an AI estimate, edit, and confirm before saving. Or switch to the "Frequent" tab to pick a saved food, key in an amount, and skip the AI call entirely. |
-| `/log`    | Daily timeline grouped by meal type with a date picker and per-meal macro pills.                                                    |
-| `/goals`  | Set daily nutrition targets (appends a new row to the `Goals` sheet).                                                               |
-| `/foods`  | Manage the frequent-foods catalog — add a food manually, or check "save this as a frequent food" on the AI confirm screen after analyzing a photo. |
-| `/trends` | Recharts analytics — calorie line chart, stacked macro distribution, cholesterol area, and average metric cards (7 / 14 / 30 days). |
+| Route      | Description                                                                                                                         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `/`        | Home — a week-aware **Priorities** panel that surfaces only the macros drifting off their pro-rated pace (ceilings on track to exceed, floors falling behind) with plain next-step actions, a "remaining today" strip, the current weekly focus, and an AI meal suggestion. |
+| `/add`     | The AI logger — upload a photo + notes + location, get an AI estimate, edit, and confirm before saving. Or switch to the "Frequent" tab to pick a saved food, key in an amount, and skip the AI call entirely. |
+| `/log`     | Daily log grouped by meal type — each group carries a color + icon identity, cards show a headline calorie figure and a compact macro readout, and the day header has a goal-aware calorie ring + macro bars for all six macros. Navigate any past day with the date picker. |
+| `/weekly`  | AI nutritionist recap of the completed week — wins, what cost you, and a single **objective, macro-aligned focus** for the coming week (e.g. "avg protein ≥ 140 g") that the Home/dashboard tracks live. May also propose adjusted daily targets. |
+| `/goals`   | Set daily nutrition targets as floor/ceiling ranges (appends a new row to the `Goals` sheet).                                       |
+| `/foods`   | Manage the frequent-foods catalog — add a food manually, or check "save this as a frequent food" on the AI confirm screen after analyzing a photo. |
+| `/trends`  | Recharts analytics — calorie line chart, stacked macro distribution, cholesterol and fibre area charts, and average metric cards for all six macros (7 / 14 / 30 days). |
 
 The app **degrades gracefully**: without credentials it still renders with default goals and
 clear setup banners, so you can explore the UI before wiring up services.
@@ -95,7 +97,7 @@ The app creates the two required tabs and their headers automatically on first w
 **`Logs`** — one row per meal:
 
 ```
-id | timestamp | date | meal_type | description | calories | protein_g | carbs_g | fats_g | cholesterol_mg | location
+id | timestamp | date | meal_type | description | calories | protein_g | carbs_g | fats_g | cholesterol_mg | location | fibre_g
 ```
 
 > `timestamp` is the authoritative UTC instant. `date` is a convenience label
@@ -103,10 +105,11 @@ id | timestamp | date | meal_type | description | calories | protein_g | carbs_g
 > instead derives each meal's day from `timestamp` in whichever timezone you're
 > viewing from, so totals stay correct across midnight and across timezones.
 
-**`Goals`** — most recent row (by timestamp) is treated as active:
+**`Goals`** — most recent row (by timestamp) is treated as active. Each macro is a
+floor/ceiling range (`_min` / `_max`, where `0` means "no bound on that side"):
 
 ```
-timestamp | target_calories | target_protein_g | target_carbs_g | target_fats_g | target_cholesterol_mg
+timestamp | calories_min | calories_max | protein_g_min | protein_g_max | carbs_g_min | carbs_g_max | fats_g_min | fats_g_max | cholesterol_mg_min | cholesterol_mg_max | fibre_g_min | fibre_g_max
 ```
 
 **`SavedFoods`** — the frequent-foods catalog. Macros are per `serving_size` of `serving_unit`
@@ -151,23 +154,29 @@ The model id and reasoning effort are centralized in `src/lib/ai.ts` and configu
 ```
 src/
   app/
-    page.tsx              # Dashboard
+    page.tsx              # Home — week-aware Priorities panel
     add/page.tsx          # AI logger
-    log/page.tsx          # Daily timeline
+    log/page.tsx          # Daily log
     goals/page.tsx        # Goal settings
     trends/page.tsx       # Recharts analytics
-    actions/              # Server Actions (meals, goals)
+    weekly/page.tsx       # AI weekly recap + macro-aligned focus
+    actions/              # Server Actions (meals, goals, weekly)
     api/suggest/route.ts  # AI suggestion route handler
     api/seed/route.ts     # Dev-only sample data seeder
     error.tsx, loading.tsx
   components/
     ui/                   # shadcn-style primitives (button, card, input, ...)
-    dashboard/, add/, log/, goals/, trends/
+    dashboard/, add/, log/, goals/, trends/, weekly/
+    macro-ring.tsx        # goal-aware calorie ring + macro bars (reused across pages)
   lib/
     sheets.ts             # Google Sheets read/write service
     ai.ts                 # OpenAI provider + model config
     data.ts               # Safe data loader (catches Sheets errors)
     nutrition.ts          # Aggregation helpers
+    weekly.ts             # Week math + deterministic weekly stats + focus tracking
+    insights.ts           # Pure week-pacing engine (powers the Home Priorities panel)
+    goals.ts              # Floor/ceiling goal evaluation
+    meal-types.tsx        # Per-meal-type icon + accent color identity
     types.ts, macros.ts, image.ts, utils.ts
 ```
 

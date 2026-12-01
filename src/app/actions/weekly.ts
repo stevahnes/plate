@@ -14,7 +14,6 @@ import {
   getActiveGoals,
   getLogs,
   getWeeklyReview,
-  saveSettings,
   upsertWeeklyReview,
 } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
@@ -77,13 +76,6 @@ function statsToPrompt(stats: WeeklyStats, goals: Goals): string {
     (m) => `- ${m.label}: daily goal ${formatGoalRange(goals[m.key], m.unit)}`,
   ).join("\n");
 
-  const extrasList =
-    stats.extras.length === 0
-      ? "None detected."
-      : stats.extras
-          .map((e) => `- ${e.description} (${e.date}): ${e.calories} kcal`)
-          .join("\n");
-
   const biggest = [...stats.days]
     .filter((d) => d.logged)
     .sort((a, b) => b.calories - a.calories)
@@ -103,9 +95,6 @@ function statsToPrompt(stats: WeeklyStats, goals: Goals): string {
     "",
     "Current DAILY goals (floor/ceiling):",
     goalLines,
-    "",
-    `"Extras" detected (desserts, sweet drinks, fried sides, alcohol) — ${stats.extrasCount} items totalling ${stats.extrasCalories} kcal:`,
-    extrasList,
     "",
     "Highest-calorie days:",
     biggest,
@@ -145,8 +134,7 @@ export async function generateWeeklyReview(args: {
     const previous = await getWeeklyReview(addDaysKey(weekStart, -7));
     const continuity = previous
       ? `Last week's focus was: "${previous.focus_headline}" (${previous.focus_detail}). ` +
-        `Last week's extras count was ${previous.stats?.extrasCount ?? "unknown"}. ` +
-        `Reference this for continuity (e.g. "last week 11 → this week ${stats.extrasCount}").`
+        `Reference it for continuity and note week-over-week movement in the figures where relevant.`
       : "This is the first weekly review — no previous week to compare against.";
 
     const { object, usage } = await generateObject({
@@ -172,10 +160,11 @@ export async function generateWeeklyReview(args: {
             "CRITICAL: Use the exact figures provided — never invent or alter numbers. Cholesterol is " +
             "dietary cholesterol (mg); discuss LDL via saturated-fat sources qualitatively (saturated fat " +
             "isn't measured). Be brief everywhere — prefer fragments over sentences. Do NOT write long prose.\n\n" +
-            "Choose a focus_metric the app can track automatically: 'extras_count' (desserts/sweet drinks/" +
-            "fried sides/alcohol), 'calorie_weekly_avg', 'protein_daily_avg', 'fat_daily_avg', " +
-            "'fibre_daily_avg', or 'none'. Set a concrete target and direction. Only set proposed_goals when " +
-            "the data genuinely warrants a target change; otherwise null.",
+            "Choose a focus_metric the app tracks automatically. It MUST map to a tracked macro so the " +
+            "target is objective and the client can verify it: 'calorie_weekly_avg', 'protein_daily_avg', " +
+            "'carbs_daily_avg', 'fat_daily_avg', 'cholesterol_daily_avg', 'fibre_daily_avg', or 'none'. " +
+            "Set a concrete target, direction, and unit. Only set proposed_goals when the data genuinely " +
+            "warrants a target change; otherwise null.",
         },
         {
           role: "user",
@@ -211,11 +200,7 @@ export async function generateWeeklyReview(args: {
     };
 
     await upsertWeeklyReview(review);
-    // Seed the live tracked focus from this review so the dashboard has a stable
-    // goal (the user can later override it via the "Adjust my goal with AI" chat).
-    await saveSettings({ activeFocus: object.focus_metric });
     updateTag(SHEETS_TAGS.weeklyReviews);
-    updateTag(SHEETS_TAGS.settings);
     revalidatePath("/weekly");
     revalidatePath("/");
 

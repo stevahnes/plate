@@ -168,14 +168,17 @@ export const EMPTY_TOTALS: MacroTotals = {
 
 /**
  * A machine-trackable focus for the coming week. The dashboard turns this into
- * a live counter (e.g. "Extras this week: 3 / 5"). `type: "none"` is a purely
- * qualitative focus (e.g. "one starch at dinner") with no live metric.
+ * a live counter (e.g. "Avg protein: 128 / 140 g"). Every metric maps to one of
+ * the six tracked macros so the target is always objective and user-verifiable.
+ * `type: "none"` is a purely qualitative focus (e.g. "one starch at dinner")
+ * with no live metric.
  */
 export type WeeklyFocusMetricType =
-  | "extras_count"
   | "calorie_weekly_avg"
   | "protein_daily_avg"
+  | "carbs_daily_avg"
   | "fat_daily_avg"
+  | "cholesterol_daily_avg"
   | "fibre_daily_avg"
   | "none";
 
@@ -187,20 +190,8 @@ export interface WeeklyFocusMetric {
   target: number;
   direction: WeeklyFocusDirection;
   unit: string;
-  /** Short label for the counter, e.g. "Extras", "Weekly avg". */
+  /** Short label for the counter, e.g. "Avg protein", "Weekly avg". */
   label: string;
-}
-
-/**
- * The editable definition of what counts as an "extra" (dessert / sweet drink /
- * fried side / alcohol). Matched against a meal's description: `include` keywords
- * flag it, an `exclude` keyword overrides (so broad matches can be carved out,
- * e.g. exclude "protein shake"). Persisted in the Settings tab; both the
- * dashboard counter and the weekly review read it.
- */
-export interface ExtrasRules {
-  include: string[];
-  exclude: string[];
 }
 
 export type WeeklySnippetStatus = "good" | "warn" | "bad" | "neutral";
@@ -221,12 +212,6 @@ export interface WeeklyDayStat extends MacroTotals {
   logged: boolean;
 }
 
-export interface WeeklyExtra {
-  description: string;
-  date: string;
-  calories: number;
-}
-
 /** Deterministic, code-computed figures for a week (never AI-invented). */
 export interface WeeklyStats {
   week_start: string;
@@ -237,9 +222,6 @@ export interface WeeklyStats {
   totals: MacroTotals;
   loggedDays: number;
   daysOverCalorieCeiling: number;
-  extras: WeeklyExtra[];
-  extrasCount: number;
-  extrasCalories: number;
 }
 
 /** A persisted weekly review (mirrors the `WeeklyReviews` sheet columns). */
@@ -282,7 +264,7 @@ const goalRangeSchema = z.object({
 
 /**
  * Schema for the AI-generated parts of a weekly review. Deterministic numbers
- * (daily table, averages, extras count) are computed in code and injected into
+ * (daily table, averages) are computed in code and injected into
  * the prompt — the model composes prose and chooses a focus, it does not invent
  * the figures.
  */
@@ -329,17 +311,18 @@ export const weeklyReviewSchema = z.object({
   focus_detail: z.string().describe("1-3 sentences explaining the focus and how to apply it."),
   focus_metric: z.object({
     type: z.enum([
-      "extras_count",
       "calorie_weekly_avg",
       "protein_daily_avg",
+      "carbs_daily_avg",
       "fat_daily_avg",
+      "cholesterol_daily_avg",
       "fibre_daily_avg",
       "none",
     ]),
     target: z.number().describe("The numeric target. Use 0 when type is 'none'."),
     direction: z.enum(["at_most", "at_least", "around"]),
-    unit: z.string().describe("e.g. 'extras', 'kcal', 'g'. Empty string when type is 'none'."),
-    label: z.string().describe("Short counter label, e.g. 'Extras', 'Weekly avg'."),
+    unit: z.string().describe("e.g. 'kcal', 'g', 'mg'. Empty string when type is 'none'."),
+    label: z.string().describe("Short counter label, e.g. 'Avg protein', 'Weekly avg'."),
   }),
   proposed_goals: z
     .object({

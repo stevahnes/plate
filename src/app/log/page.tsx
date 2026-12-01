@@ -5,7 +5,7 @@ import { ClientOnly } from "@/components/client-only";
 import { DayLog, DayLogSkeleton } from "@/components/log/day-log";
 import { ConfigBanner } from "@/components/config-banner";
 import { ErrorBanner } from "@/components/error-banner";
-import { loadLogs } from "@/lib/data";
+import { loadData } from "@/lib/data";
 import { isSheetsConfigured } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
@@ -44,7 +44,7 @@ export default async function LogPage({
 }
 
 async function LogErrorBanner() {
-  const { error } = await loadLogs();
+  const { error } = await loadData();
   return error ? <ErrorBanner error={error} /> : null;
 }
 
@@ -55,12 +55,12 @@ async function LogSection({
   isEditor: boolean;
   dateParam?: string;
 }) {
-  const { logs } = await loadLogs();
+  const { logs, goals } = await loadData();
   // Which day a log belongs to depends on the viewer's timezone, so the day view
   // is resolved on the client.
   return (
     <ClientOnly fallback={<DayLogSkeleton />}>
-      <DayLog logs={logs} isEditor={isEditor} dateParam={dateParam} />
+      <DayLog logs={logs} goals={goals} isEditor={isEditor} dateParam={dateParam} />
     </ClientOnly>
   );
 }
