@@ -11,15 +11,14 @@ import {
   recordModelUsage,
   EVIDENCE_GUARDRAIL,
 } from "@/lib/ai";
-import {
-  getActiveGoals,
-  getLogs,
-  getWeeklyReview,
-  saveSettings,
-  upsertWeeklyReview,
-} from "@/lib/sheets";
+import { saveSettings, upsertWeeklyReview } from "@/lib/sheets";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
-import { SHEETS_TAGS } from "@/lib/queries";
+import {
+  cachedGoals,
+  cachedLogs,
+  cachedWeeklyReviews,
+  SHEETS_TAGS,
+} from "@/lib/queries";
 import { addDaysKey, buildWeeklyStats } from "@/lib/weekly";
 import { MACROS } from "@/lib/macros";
 import { formatGoalRange } from "@/lib/goals";
@@ -126,14 +125,15 @@ export async function generateWeeklyReview(args: {
   }
 
   try {
-    const [logs, goals] = await Promise.all([getLogs(), getActiveGoals()]);
+    const [logs, goals] = await Promise.all([cachedLogs(), cachedGoals()]);
     const stats = buildWeeklyStats(logs, weekStart, goals, tz);
 
     if (stats.loggedDays === 0) {
       return { ok: false, reason: "no_data", error: "No meals were logged for this week." };
     }
 
-    const previous = await getWeeklyReview(addDaysKey(weekStart, -7));
+    const reviews = await cachedWeeklyReviews();
+    const previous = reviews.find((r) => r.week_start === addDaysKey(weekStart, -7)) ?? null;
     const continuity = previous
       ? `Last week's focus was: "${previous.focus_headline}" (${previous.focus_detail}). ` +
         `Reference it for continuity and note week-over-week movement in the figures where relevant.`

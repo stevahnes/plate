@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -21,14 +21,14 @@ import { useIsClient } from "@/components/client-only";
 import { MacroRing, MacroBar } from "@/components/macro-ring";
 import { LogWorkout } from "@/components/dashboard/log-workout";
 import { computeWeekPacing, type MacroInsight } from "@/lib/insights";
-import { currentStage, milestoneKey } from "@/lib/day-stage";
+import { currentStage, situationKey } from "@/lib/day-stage";
 import { getStageCoaching } from "@/app/actions/coach";
-import { currentWeekStart, dayKey, logsInWeek, weekDayKeys } from "@/lib/weekly";
+import { currentWeekStart, dayKey, dayKeyForLog, logsInWeek, weekDayKeys } from "@/lib/weekly";
 import { logsOnLocalDay, sumTotals } from "@/lib/nutrition";
 import { evaluateGoal, type GoalEvaluation } from "@/lib/goals";
 import { MACROS } from "@/lib/macros";
-import { cn, dateKeyFromTimestamp, formatNumber, toDateKey } from "@/lib/utils";
-import type { Goals, MealLog, Workout } from "@/lib/types";
+import { cn, dateKeyInZone, formatNumber, toDateKey } from "@/lib/utils";
+import type { CoachTrigger, Goals, MealLog, Workout } from "@/lib/types";
 
 type View = "today" | "week";
 const VIEW_KEY = "home-panel-view";
@@ -134,21 +134,48 @@ function TodayView({
   goals: Goals;
   workouts: Workout[];
 }) {
-  const todayKey = toDateKey();
-  const todayLogs = logsOnLocalDay(logs, todayKey);
-  const todayWorkouts = workouts.filter(
-    (w) => dateKeyFromTimestamp(w.timestamp, w.date) === todayKey,
-  );
-  const totals = sumTotals(todayLogs);
-  const stage = currentStage(new Date(), todayLogs, todayWorkouts);
-  const key = milestoneKey(todayKey, stage.id, todayWorkouts);
+  const { todayLogs, todayWorkouts, totals, stage, trigger, key } = useMemo(() => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const todayKey = dateKeyInZone(new Date(), tz);
+    const todayLogs = logs.filter((l) => dayKeyForLog(l, tz) === todayKey);
+    const todayWorkouts = workouts.filter((w) => dayKeyForLog(w, tz) === todayKey);
+    const totals = sumTotals(todayLogs);
+    const stage = currentStage(new Date(), todayLogs, todayWorkouts);
+
+    const lastMeal = todayLogs.reduce<MealLog | null>((acc, l) => {
+      if (!acc) return l;
+      return new Date(l.timestamp).getTime() > new Date(acc.timestamp).getTime() ? l : acc;
+    }, null);
+    const lastWorkout = todayWorkouts.reduce<Workout | null>((acc, w) => {
+      if (!acc) return w;
+      return new Date(w.timestamp).getTime() > new Date(acc.timestamp).getTime() ? w : acc;
+    }, null);
+
+    // The nudge fires on real events only: describe whichever was logged last.
+    let trigger: CoachTrigger | null = null;
+    const mealT = lastMeal ? new Date(lastMeal.timestamp).getTime() : Number.NEGATIVE_INFINITY;
+    const workT = lastWorkout ? new Date(lastWorkout.timestamp).getTime() : Number.NEGATIVE_INFINITY;
+    if (lastMeal && mealT >= workT) {
+      trigger = { kind: "meal", eventIso: lastMeal.timestamp, mealType: lastMeal.meal_type };
+    } else if (lastWorkout) {
+      trigger = { kind: "workout", eventIso: lastWorkout.timestamp, workoutType: lastWorkout.type };
+    }
+
+    const key = situationKey(
+      todayKey,
+      todayLogs.length,
+      lastMeal?.id ?? "",
+      todayWorkouts.length,
+      lastWorkout?.id ?? "",
+    );
+    return { todayLogs, todayWorkouts, totals, stage, trigger, key };
+  }, [logs, workouts]);
 
   const calorieMacro = MACROS[0];
   const secondaryMacros = MACROS.slice(1);
 
-  // Per-milestone AI nudge, cached in localStorage so it runs once per milestone.
-  // The cache read is derived during render; state is only set in the async
-  // callback, so we never call setState synchronously inside the effect.
+  // Event-driven AI nudge, cached in localStorage per situation. The cache read
+  // is derived during render; state is only set in the async callback.
   const cacheKey = `coach-nudge:${key}`;
   const cached = useMemo<{ headline: string; advice: string } | null>(() => {
     try {
@@ -163,36 +190,51 @@ function TodayView({
     key: string;
     value: { headline: string; advice: string };
   } | null>(null);
+  const inFlight = useRef<string | null>(null);
 
   useEffect(() => {
-    if (cached) return; // already have it — no call, no setState
-    if (fetched?.key === key) return; // already fetched this milestone
+    if (cached) return;               // already generated for this situation
+    if (fetched?.key === key) return; // already fetched (or failed) this situation
+    if (!trigger) return;             // nothing logged yet today — no ghost nudges
+    if (inFlight.current === key) return; // StrictMode double-effect guard
+    inFlight.current = key;
+
     let cancelled = false;
-    const d = new Date();
-    getStageCoaching({
-      stage: stage.id,
-      stageLabel: stage.label,
-      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      hour: d.getHours(),
-      localTime: d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
-    }).then((res) => {
-      if (cancelled) return;
-      const value =
-        res.ok && res.advice ? { headline: res.headline ?? "", advice: res.advice } : { headline: "", advice: "" };
-      if (value.advice) {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    getStageCoaching({ tz, nowIso: new Date().toISOString(), trigger })
+      .then((res) => {
+        if (cancelled) {
+          inFlight.current = null;
+          return;
+        }
+        const value =
+          res.ok && res.advice
+            ? { headline: res.headline ?? "", advice: res.advice }
+            : { headline: "", advice: "" };
+        // Negative cache: persist even empty/failed results so this situation
+        // doesn't refire on remount/revisit.
         try {
           localStorage.setItem(cacheKey, JSON.stringify(value));
         } catch {}
-      }
-      setFetched({ key, value });
-    });
+        setFetched({ key, value });
+        inFlight.current = null;
+      })
+      .catch(() => {
+        if (!cancelled) {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({ headline: "", advice: "" }));
+          } catch {}
+          setFetched({ key, value: { headline: "", advice: "" } });
+        }
+        inFlight.current = null;
+      });
     return () => {
       cancelled = true;
     };
-  }, [key, cached, cacheKey, fetched, stage.id, stage.label]);
+  }, [key, cacheKey, cached, fetched, trigger]);
 
   const nudge = cached ?? (fetched?.key === key ? fetched.value : null);
-  const loading = !cached && fetched?.key !== key;
+  const loading = !!trigger && !cached && fetched?.key !== key;
 
   return (
     <div className="space-y-4">
@@ -237,11 +279,11 @@ function TodayView({
         </p>
       )}
 
-      {/* Per-milestone coach nudge */}
+      {/* Event-driven coach nudge */}
       {loading ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
-          Coaching for {stage.label.toLowerCase()}…
+          Coaching…
         </p>
       ) : nudge && nudge.advice ? (
         <div className="space-y-2 rounded-lg border border-primary/20 bg-brand-soft p-3">
@@ -253,6 +295,7 @@ function TodayView({
           <div className="border-t border-primary/15 pt-2">
             <CoachFeedbackControls
               key={key}
+              feedbackKey={key}
               source="stage"
               headline={nudge.headline}
               suggestion={nudge.advice}

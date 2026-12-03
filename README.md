@@ -1,5 +1,9 @@
 # Plate — AI Meal Tracker
 
+[![CI](https://github.com/stevahnes/meal-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/stevahnes/meal-tracker/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/stevahnes/meal-tracker/graph/badge.svg?token=TOKEN)](https://codecov.io/gh/stevahnes/meal-tracker)
+[![Dependabot](https://img.shields.io/badge/dependabot-enabled-025E8C?logo=dependabot&logoColor=white)](https://github.com/stevahnes/meal-tracker/security/dependabot)
+
 Frictionless meal logging. Snap a photo of your food (or a menu), add an optional note,
 and an AI model estimates the nutritional profile — Calories, Protein, Carbs, Fats,
 Cholesterol, and Fibre. Everything is stored in a Google Sheet that acts as a lightweight

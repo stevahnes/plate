@@ -245,37 +245,89 @@ async function ensureHeader(
   }
 }
 
+/** Parses one Logs data row into a MealLog. */
+function parseLogRow(r: unknown[]): MealLog {
+  return {
+    id: String(r[0] ?? ""),
+    timestamp: String(r[1] ?? ""),
+    date: String(r[2] ?? ""),
+    meal_type: (r[3] as MealType) ?? "Snack",
+    description: String(r[4] ?? ""),
+    calories: num(r[5]),
+    protein_g: num(r[6]),
+    carbs_g: num(r[7]),
+    fats_g: num(r[8]),
+    cholesterol_mg: num(r[9]),
+    location: String(r[10] ?? ""),
+    // Appended column — absent on rows written before fibre tracking → 0.
+    fibre_g: num(r[11]),
+  };
+}
+
+/** Reads the raw Logs rows, tolerant of a not-yet-created tab. */
+async function readLogRows(): Promise<MealLog[]> {
+  const sheets = getClient();
+  let rows: unknown[][];
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId(),
+      range: `${LOGS_SHEET}!A2:L`,
+    });
+    rows = res.data.values ?? [];
+  } catch (err) {
+    if (isMissingRangeError(err)) return [];
+    throw err;
+  }
+  return rows.filter((r) => r[0]).map(parseLogRow);
+}
+
 /** Reads every meal log. Returns [] when Sheets is not configured. */
 export async function getLogs(): Promise<MealLog[]> {
   if (!isSheetsConfigured()) return [];
-  const sheets = getClient();
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId: sheetId(),
-    range: `${LOGS_SHEET}!A2:L`,
+  return readLogRows();
+}
+
+/**
+ * Reads meal logs whose UTC timestamp falls within the last `days` days. Reads
+ * the same full range as `getLogs` and filters in JS — this narrows what is
+ * serialized to the client without changing the (already cached) Sheets read.
+ */
+export async function getLogsSince(days: number): Promise<MealLog[]> {
+  if (!isSheetsConfigured()) return [];
+  const since = Date.now() - days * 86400000;
+  const all = await readLogRows();
+  return all.filter((l) => {
+    const t = new Date(l.timestamp).getTime();
+    return Number.isFinite(t) && t >= since;
   });
-  const rows = res.data.values ?? [];
-  return rows
-    .filter((r) => r[0])
-    .map((r) => ({
-      id: String(r[0] ?? ""),
-      timestamp: String(r[1] ?? ""),
-      date: String(r[2] ?? ""),
-      meal_type: (r[3] as MealType) ?? "Snack",
-      description: String(r[4] ?? ""),
-      calories: num(r[5]),
-      protein_g: num(r[6]),
-      carbs_g: num(r[7]),
-      fats_g: num(r[8]),
-      cholesterol_mg: num(r[9]),
-      location: String(r[10] ?? ""),
-      // Appended column — absent on rows written before fibre tracking → 0.
-      fibre_g: num(r[11]),
-    }));
+}
+
+let logsTabReady = false;
+let logsGid: number | null = null;
+
+/** Creates the Logs tab + header if missing, and caches its numeric sheetId. */
+async function ensureLogsTab(sheets: sheets_v4.Sheets): Promise<void> {
+  if (logsTabReady) return;
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
+  const tab = (meta.data.sheets ?? []).find(
+    (s) => s.properties?.title === LOGS_SHEET,
+  );
+  logsGid = tab?.properties?.sheetId ?? null;
+  if (!tab) {
+    const res = await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: sheetId(),
+      requestBody: { requests: [{ addSheet: { properties: { title: LOGS_SHEET } } }] },
+    });
+    logsGid = res.data.replies?.[0]?.addSheet?.properties?.sheetId ?? logsGid;
+  }
+  await ensureHeader(sheets, LOGS_SHEET, LOGS_HEADER);
+  logsTabReady = true;
 }
 
 /** Appends a single meal log row. */
 export async function appendLog(log: MealLog): Promise<void> {
   const sheets = getClient();
+  await ensureLogsTab(sheets);
   await sheets.spreadsheets.values.append({
     spreadsheetId: sheetId(),
     range: `${LOGS_SHEET}!A:L`,
@@ -410,9 +462,11 @@ export async function appendCoachFeedback(fb: CoachFeedback): Promise<void> {
   });
 }
 
-/** Deletes a log by id (clears its row). Returns true if found. */
+/** Deletes a log by id (removes its row). Returns true if found. */
 export async function deleteLog(id: string): Promise<boolean> {
   const sheets = getClient();
+  await ensureLogsTab(sheets);
+
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId(),
     range: `${LOGS_SHEET}!A2:A`,
@@ -421,12 +475,7 @@ export async function deleteLog(id: string): Promise<boolean> {
   const idx = ids.findIndex((r) => String(r[0]) === id);
   if (idx === -1) return false;
 
-  // Resolve the numeric sheetId for the Logs tab.
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
-  const tab = (meta.data.sheets ?? []).find(
-    (s) => s.properties?.title === LOGS_SHEET,
-  );
-  const gid = tab?.properties?.sheetId;
+  const gid = logsGid;
   if (gid == null) return false;
 
   const rowIndex = idx + 1; // +1 because data starts at row 2 (0-based index 1)
@@ -450,40 +499,77 @@ export async function deleteLog(id: string): Promise<boolean> {
   return true;
 }
 
+/** Parses one SavedFoods data row. */
+function parseSavedFoodRow(r: unknown[]): SavedFood {
+  return {
+    id: String(r[0] ?? ""),
+    name: String(r[1] ?? ""),
+    meal_type: (r[2] as MealType) ?? "Snack",
+    location: String(r[3] ?? ""),
+    serving_unit: String(r[4] ?? ""),
+    serving_size: num(r[5]),
+    calories: num(r[6]),
+    protein_g: num(r[7]),
+    carbs_g: num(r[8]),
+    fats_g: num(r[9]),
+    cholesterol_mg: num(r[10]),
+    usage_count: num(r[11]),
+    last_used_at: String(r[12] ?? ""),
+    created_at: String(r[13] ?? ""),
+    // Appended column — absent on rows written before fibre tracking → 0.
+    fibre_g: num(r[14]),
+  };
+}
+
+/** Reads the SavedFoods rows, tolerant of a not-yet-created tab. */
+async function readSavedFoodRows(): Promise<SavedFood[]> {
+  const sheets = getClient();
+  let rows: unknown[][];
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId(),
+      range: `${SAVED_FOODS_SHEET}!A2:O`,
+    });
+    rows = res.data.values ?? [];
+  } catch (err) {
+    if (isMissingRangeError(err)) return [];
+    throw err;
+  }
+  return rows.filter((r) => r[0]).map(parseSavedFoodRow);
+}
+
 /** Reads every saved food. Returns [] when Sheets is not configured. */
 export async function getSavedFoods(): Promise<SavedFood[]> {
   if (!isSheetsConfigured()) return [];
-  const sheets = getClient();
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId: sheetId(),
-    range: `${SAVED_FOODS_SHEET}!A2:O`,
-  });
-  const rows = res.data.values ?? [];
-  return rows
-    .filter((r) => r[0])
-    .map((r) => ({
-      id: String(r[0] ?? ""),
-      name: String(r[1] ?? ""),
-      meal_type: (r[2] as MealType) ?? "Snack",
-      location: String(r[3] ?? ""),
-      serving_unit: String(r[4] ?? ""),
-      serving_size: num(r[5]),
-      calories: num(r[6]),
-      protein_g: num(r[7]),
-      carbs_g: num(r[8]),
-      fats_g: num(r[9]),
-      cholesterol_mg: num(r[10]),
-      usage_count: num(r[11]),
-      last_used_at: String(r[12] ?? ""),
-      created_at: String(r[13] ?? ""),
-      // Appended column — absent on rows written before fibre tracking → 0.
-      fibre_g: num(r[14]),
-    }));
+  return readSavedFoodRows();
+}
+
+let savedFoodsTabReady = false;
+let savedFoodsGid: number | null = null;
+
+/** Creates the SavedFoods tab + header if missing, and caches its numeric sheetId. */
+async function ensureSavedFoodsTab(sheets: sheets_v4.Sheets): Promise<void> {
+  if (savedFoodsTabReady) return;
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
+  const tab = (meta.data.sheets ?? []).find(
+    (s) => s.properties?.title === SAVED_FOODS_SHEET,
+  );
+  savedFoodsGid = tab?.properties?.sheetId ?? null;
+  if (!tab) {
+    const res = await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: sheetId(),
+      requestBody: { requests: [{ addSheet: { properties: { title: SAVED_FOODS_SHEET } } }] },
+    });
+    savedFoodsGid = res.data.replies?.[0]?.addSheet?.properties?.sheetId ?? savedFoodsGid;
+  }
+  await ensureHeader(sheets, SAVED_FOODS_SHEET, SAVED_FOODS_HEADER);
+  savedFoodsTabReady = true;
 }
 
 /** Appends a single saved-food row. */
 export async function appendSavedFood(food: SavedFood): Promise<void> {
   const sheets = getClient();
+  await ensureSavedFoodsTab(sheets);
   await sheets.spreadsheets.values.append({
     spreadsheetId: sheetId(),
     range: `${SAVED_FOODS_SHEET}!A:O`,
@@ -513,9 +599,11 @@ export async function appendSavedFood(food: SavedFood): Promise<void> {
   });
 }
 
-/** Deletes a saved food by id (clears its row). Returns true if found. */
+/** Deletes a saved food by id (removes its row). Returns true if found. */
 export async function deleteSavedFood(id: string): Promise<boolean> {
   const sheets = getClient();
+  await ensureSavedFoodsTab(sheets);
+
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId(),
     range: `${SAVED_FOODS_SHEET}!A2:A`,
@@ -524,11 +612,7 @@ export async function deleteSavedFood(id: string): Promise<boolean> {
   const idx = ids.findIndex((r) => String(r[0]) === id);
   if (idx === -1) return false;
 
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId() });
-  const tab = (meta.data.sheets ?? []).find(
-    (s) => s.properties?.title === SAVED_FOODS_SHEET,
-  );
-  const gid = tab?.properties?.sheetId;
+  const gid = savedFoodsGid;
   if (gid == null) return false;
 
   const rowIndex = idx + 1;
@@ -976,21 +1060,36 @@ async function ensureSettingsTab(sheets: sheets_v4.Sheets): Promise<void> {
   settingsTabReady = true;
 }
 
+/**
+ * Serializes `saveSettings`'s read-merge-write so two in-process writers (the
+ * weekly review and the plan chat) can't interleave and clobber each other.
+ * Cross-instance/deploy races still resolve last-write-wins on the single field.
+ */
+let settingsWriteChain: Promise<unknown> = Promise.resolve();
+
 /** Upserts the single Settings row, merging the given fields over what's stored. */
 export async function saveSettings(partial: {
   activeFocus?: WeeklyFocusMetric | null;
 }): Promise<void> {
   const sheets = getClient();
   await ensureSettingsTab(sheets);
-  const current = await getSettings();
-  const activeFocus =
-    partial.activeFocus !== undefined ? partial.activeFocus : current.activeFocus;
-  await sheets.spreadsheets.values.update({
-    spreadsheetId: sheetId(),
-    range: `${SETTINGS_SHEET}!A2:B2`,
-    valueInputOption: "RAW",
-    requestBody: {
-      values: [[new Date().toISOString(), JSON.stringify(activeFocus ?? null)]],
-    },
-  });
+
+  const run = async () => {
+    const current = await getSettings();
+    const activeFocus =
+      partial.activeFocus !== undefined ? partial.activeFocus : current.activeFocus;
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: sheetId(),
+      range: `${SETTINGS_SHEET}!A2:B2`,
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[new Date().toISOString(), JSON.stringify(activeFocus ?? null)]],
+      },
+    });
+  };
+
+  const result = settingsWriteChain.then(run, run);
+  // Keep the chain alive even if a previous write rejected.
+  settingsWriteChain = result.catch(() => {});
+  await result;
 }

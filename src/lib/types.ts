@@ -17,6 +17,17 @@ export interface Workout {
   note: string;
 }
 
+/**
+ * The event that just prompted a coaching nudge (a meal or workout was logged).
+ * Shared client/server so both sides construct/consume the same shape.
+ */
+export interface CoachTrigger {
+  kind: "meal" | "workout";
+  eventIso: string;
+  mealType?: MealType;
+  workoutType?: WorkoutType;
+}
+
 /** Which AI coach surface a feedback rating is about. */
 export type CoachFeedbackSource = "coach" | "stage" | "goal_chat" | "weekly";
 export type CoachRating = "up" | "down";
