@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fileToResizedDataUrl } from "./image";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -43,9 +44,21 @@ describe("fileToResizedDataUrl", () => {
     expect(url).toBe("data:image/jpeg;base64,abc");
   });
 
-  it("still resolves when given a smaller max edge (scaling math runs)", async () => {
+  it("downscales oversized images and returns a JPEG data URL", async () => {
     stubBrowser();
+    const drawImage = vi.fn();
+    const toDataUrl = "data:image/jpeg;base64,resized";
+    const context = { drawImage } as unknown as CanvasRenderingContext2D;
+
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context);
+    const toDataURL = vi
+      .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+      .mockReturnValue(toDataUrl);
+
     const url = await fileToResizedDataUrl({} as File, 50);
-    expect(url).toBe("data:image/jpeg;base64,abc");
+
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 50, 50);
+    expect(toDataURL).toHaveBeenCalledWith("image/jpeg", 0.88);
+    expect(url).toBe(toDataUrl);
   });
 });
