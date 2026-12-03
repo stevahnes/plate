@@ -1,4 +1,6 @@
 ignore:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
   - "vitest.config.mts"
   - "vitest.setup.tsx"
   - "next.config.ts"
