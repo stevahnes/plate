@@ -43,6 +43,7 @@ describe("WeeklyFocusWidget", () => {
 
 describe("PrioritiesPanel", () => {
   it("renders with no meals logged today", () => {
+    localStorage.setItem("home-panel-view", "today");
     render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
     expect(screen.getByText(/Nothing logged yet today/)).toBeTruthy();
   });
