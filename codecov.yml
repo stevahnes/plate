@@ -1,3 +1,12 @@
+ignore:
+  - "vitest.config.mts"
+  - "vitest.setup.tsx"
+  - "next.config.ts"
+  - "eslint.config.mjs"
+  - "postcss.config.mjs"
+  - "src/app/layout.tsx"
+  - "src/app/apple-icon.tsx"
+
 coverage:
   status:
     project:
