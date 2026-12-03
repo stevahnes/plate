@@ -73,6 +73,22 @@ export function dateKeyInZone(date: Date, timeZone: string): string {
 }
 
 /**
+ * Local hour (0-23) of an instant in an explicit IANA zone. `n % 24` normalizes
+ * the "24" that some ICU builds return for midnight. Used server-side to compute
+ * a logged meal/workout's local hour for time-aware coaching.
+ */
+export function hourInZone(date: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    hour12: false,
+  }).formatToParts(date);
+  const h = parts.find((p) => p.type === "hour")?.value ?? "0";
+  const n = Number(h);
+  return Number.isFinite(n) ? n % 24 : 0;
+}
+
+/**
  * Guards a caller-supplied redirect target so it can only point back into this
  * app. Rejects anything not rooted at "/", plus "//host" and "/\host", which
  * browsers resolve as protocol-relative external URLs.

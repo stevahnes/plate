@@ -5,7 +5,7 @@ import { ClientOnly } from "@/components/client-only";
 import { ConfigBanner } from "@/components/config-banner";
 import { ErrorBanner } from "@/components/error-banner";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { loadData } from "@/lib/data";
+import { loadDataSince, TRENDS_WINDOW_DAYS } from "@/lib/data";
 import { isSheetsConfigured } from "@/lib/sheets";
 
 export const dynamic = "force-dynamic";
@@ -36,12 +36,12 @@ export default async function TrendsPage() {
 }
 
 async function TrendsErrorBanner() {
-  const { error } = await loadData();
+  const { error } = await loadDataSince(TRENDS_WINDOW_DAYS);
   return error ? <ErrorBanner error={error} /> : null;
 }
 
 async function TrendsSection() {
-  const { logs, goals, configured, error } = await loadData();
+  const { logs, goals, configured, error } = await loadDataSince(TRENDS_WINDOW_DAYS);
   const hasData = logs.length > 0;
 
   if (!hasData && configured && !error) {

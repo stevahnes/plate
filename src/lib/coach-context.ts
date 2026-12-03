@@ -1,16 +1,16 @@
 import "server-only";
-import { getActiveGoals, getLogs, getSettings, getWorkouts } from "./sheets";
+import { cachedGoals, cachedLogs, cachedSettings, cachedWorkouts } from "./queries";
 import { sumTotals } from "./nutrition";
 import { evaluateGoal } from "./goals";
 import { computeWeekPacing } from "./insights";
 import { currentWeekStart, logsInWeek, weekDayKeys } from "./weekly";
 import { MACROS } from "./macros";
-import { dateKeyInZone } from "./utils";
-import type { MealLog, Workout } from "./types";
+import { dateKeyInZone, hourInZone } from "./utils";
+import type { CoachTrigger, MealLog, Workout } from "./types";
 
 /**
  * Shared context builder for every coaching call (the free-form Coach and the
- * per-milestone nudge). Assembles today's intake vs floor/ceiling goals, the
+ * event-driven nudge). Assembles today's intake vs floor/ceiling goals, the
  * week's pacing, the active focus, and today's workouts into one prompt block —
  * so all coaching reasons over the same grounded picture.
  */
@@ -49,30 +49,125 @@ export function resolveTimeZone(raw: unknown): string {
   }
 }
 
+/** Extra context lines injected into the nudge prompt for a trigger event. */
+export interface TriggerContextBlock {
+  /** One user-facing line describing the event (goes into the user message). */
+  line: string;
+  /** Directive for the model (goes into the system prompt). */
+  guidance: string;
+}
+
 export interface CoachContext {
   /** The full grounded context block to hand the model. */
   contextText: string;
   /** Signed calorie headroom (negative = over) and protein still owed today. */
   remaining: { calories: number; protein_g: number };
   timeOfDay: string;
+  /** Non-null when a specific event triggered this call (the per-day nudge). */
+  trigger: TriggerContextBlock | null;
+}
+
+/** How long after a workout we treat the user as "needing to refuel". */
+const POST_WORKOUT_WINDOW_MIN = 90;
+
+/**
+ * Builds the event-framing line + model guidance for a meal/workout trigger.
+ * For meals the guidance is keyed to the *logged meal's* local hour (a late
+ * dinner coaches late-eating), not the current wall clock.
+ */
+export function triggerContext(
+  trigger: CoachTrigger,
+  now: Date,
+  timeZone: string,
+  todayLogs: MealLog[],
+): TriggerContextBlock {
+  const eventDate = new Date(trigger.eventIso);
+  const eventTime = Number.isNaN(eventDate.getTime())
+    ? ""
+    : eventDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+
+  if (trigger.kind === "meal") {
+    const eventHour = hourInZone(eventDate, timeZone);
+    const mealType = trigger.mealType ?? "meal";
+    let guidance: string;
+    if (eventHour >= 21 || eventHour < 5) {
+      guidance =
+        "This meal was logged LATE (late evening / overnight). Coach on what to avoid when eating late — " +
+        "heavy, rich, or spicy foods, alcohol, stacking more food on top of this one, and lying down right after. " +
+        "Once the day's targets are met, steer toward a light option or hydration. Frame the advice around THIS late meal.";
+    } else if (eventHour >= 15 && eventHour < 17) {
+      guidance =
+        "This meal was logged mid-afternoon (an early / off-hours meal). Note the timing and coach on how to " +
+        "pace the remaining meals so the day's floors/ceilings stay on track.";
+    } else {
+      guidance =
+        "A meal was just logged. Coach on how it fits today's floor/ceiling targets and the single best next move.";
+    }
+    return { line: `Just logged a ${mealType} at ${eventTime} (local time).`, guidance };
+  }
+
+  const workoutType = trigger.workoutType ?? "workout";
+  const ateSince = todayLogs.some((l) => {
+    const t = new Date(l.timestamp).getTime();
+    return Number.isFinite(t) && t >= eventDate.getTime();
+  });
+  const minsSince = Number.isFinite(eventDate.getTime())
+    ? Math.round((now.getTime() - eventDate.getTime()) / 60000)
+    : Number.POSITIVE_INFINITY;
+
+  let guidance: string;
+  if (minsSince >= 0 && minsSince <= POST_WORKOUT_WINDOW_MIN && !ateSince) {
+    guidance =
+      "A " + workoutType + " workout was logged recently and they haven't eaten since. Coach on refuelling: " +
+      "protein for recovery plus carbs to restore glycogen, suited to the workout type, ideally within ~90 minutes, " +
+      "scaled to their remaining calorie/protein headroom.";
+  } else {
+    guidance =
+      "A workout was logged. Coach on post-workout recovery — hydration, protein, and not overcompensating, so " +
+      "the week's targets stay on track.";
+  }
+  return { line: `Just logged a ${workoutType} workout at ${eventTime} (local time).`, guidance };
 }
 
 export async function buildCoachContext(args: {
   tz: unknown;
-  hour: number;
-  localTime: string;
+  hour?: number;
+  localTime?: string;
+  nowIso?: string;
+  trigger?: CoachTrigger | null;
 }): Promise<CoachContext> {
   const timeZone = resolveTimeZone(args.tz);
-  const { hour, localTime } = args;
 
   const [goals, allLogs, settings, allWorkouts] = await Promise.all([
-    getActiveGoals(),
-    getLogs(),
-    getSettings(),
-    getWorkouts(),
+    cachedGoals(),
+    cachedLogs(),
+    cachedSettings(),
+    cachedWorkouts(),
   ]);
 
-  const today = dateKeyInZone(new Date(), timeZone);
+  // Derive "now" from the client's instant when provided so "today" is never
+  // bucketed by the server's own, possibly-skewed clock (H5).
+  const now = (() => {
+    if (args.nowIso) {
+      const d = new Date(args.nowIso);
+      if (!Number.isNaN(d.getTime())) return d;
+    }
+    return new Date();
+  })();
+
+  const today = dateKeyInZone(now, timeZone);
+  const hour =
+    typeof args.hour === "number" &&
+    Number.isInteger(args.hour) &&
+    args.hour >= 0 &&
+    args.hour <= 23
+      ? args.hour
+      : hourInZone(now, timeZone);
+  const localTime =
+    args.localTime && args.localTime.trim()
+      ? args.localTime
+      : now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+
   const todayLogs = allLogs.filter(
     (l: MealLog) => dateKeyInZone(new Date(l.timestamp), timeZone) === today,
   );
@@ -106,7 +201,7 @@ export async function buildCoachContext(args: {
     return `${m.label}: ${consumed}${m.unit} eaten (${bounds.join(", ")}) — ${status}`;
   }).join("\n");
 
-  const cw = currentWeekStart(new Date(), timeZone);
+  const cw = currentWeekStart(now, timeZone);
   const keys = weekDayKeys(cw);
   const idx = keys.indexOf(today);
   const daysElapsed = idx >= 0 ? idx + 1 : 7;
@@ -168,5 +263,10 @@ export async function buildCoachContext(args: {
     protein_g: proteinEval.toFloor,
   };
 
-  return { contextText, remaining, timeOfDay };
+  const triggerBlock =
+    args.trigger && Number.isFinite(new Date(args.trigger.eventIso).getTime())
+      ? triggerContext(args.trigger, now, timeZone, todayLogs)
+      : null;
+
+  return { contextText, remaining, timeOfDay, trigger: triggerBlock };
 }

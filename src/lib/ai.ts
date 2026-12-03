@@ -1,6 +1,7 @@
 import "server-only";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModelUsage } from "ai";
+import { after } from "next/server";
 import { appendUsage } from "./sheets";
 import { toDateKey } from "./utils";
 
@@ -135,7 +136,7 @@ export async function recordModelUsage(
 
   try {
     const now = new Date();
-    await appendUsage({
+    const record = {
       timestamp: now.toISOString(),
       date: toDateKey(now),
       action,
@@ -148,7 +149,18 @@ export async function recordModelUsage(
       reasoning_tokens: s.reasoning,
       total_tokens: s.total,
       cost_usd: Number(s.cost.toFixed(6)),
-    });
+    };
+    // Persist off the critical path: `after` runs post-response (Vercel-safe);
+    // fall back to fire-and-forget when there's no request context.
+    const persist = () =>
+      appendUsage(record).catch((err) =>
+        console.error("recordModelUsage: failed to persist usage row", err),
+      );
+    try {
+      after(persist);
+    } catch {
+      void persist();
+    }
   } catch (err) {
     console.error("recordModelUsage: failed to persist usage row", err);
   }

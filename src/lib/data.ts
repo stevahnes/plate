@@ -3,6 +3,7 @@ import { isSheetsConfigured } from "./sheets";
 import {
   cachedGoals,
   cachedLogs,
+  cachedLogsSince,
   cachedSavedFoods,
   cachedSettings,
   cachedWeeklyReviews,
@@ -167,5 +168,80 @@ export async function loadWorkouts(): Promise<LoadedWorkouts> {
   } catch (err) {
     console.error("loadWorkouts failed", err);
     return { workouts: [], configured: true, error: toErrorMessage(err) };
+  }
+}
+
+/** UTC window (days) shipped to clients that only need recent history. */
+export const HOME_WINDOW_DAYS = 10;
+export const TRENDS_WINDOW_DAYS = 35;
+
+/** Windowed logs + goals for pages that don't need the full history (e.g. trends). */
+export async function loadDataSince(days: number): Promise<LoadedData> {
+  if (!isSheetsConfigured()) {
+    return { logs: [], goals: DEFAULT_GOALS, configured: false, error: null };
+  }
+  try {
+    const [logs, goals] = await Promise.all([cachedLogsSince(days), cachedGoals()]);
+    return { logs, goals, configured: true, error: null };
+  } catch (err) {
+    console.error("loadDataSince failed", err);
+    return { logs: [], goals: DEFAULT_GOALS, configured: true, error: toErrorMessage(err) };
+  }
+}
+
+export interface LoadedHome {
+  logs: MealLog[];
+  goals: Goals;
+  workouts: Workout[];
+  review: WeeklyReview | null;
+  activeFocus: WeeklyFocusMetric | null;
+  configured: boolean;
+  error: string | null;
+}
+
+/**
+ * Everything the Home page needs in one parse — windowed logs plus goals,
+ * workouts, the latest review, and the live focus. Called once (item 8).
+ */
+export async function loadHome(): Promise<LoadedHome> {
+  if (!isSheetsConfigured()) {
+    return {
+      logs: [],
+      goals: DEFAULT_GOALS,
+      workouts: [],
+      review: null,
+      activeFocus: null,
+      configured: false,
+      error: null,
+    };
+  }
+  try {
+    const [logs, goals, workouts, reviews, settings] = await Promise.all([
+      cachedLogsSince(HOME_WINDOW_DAYS),
+      cachedGoals(),
+      cachedWorkouts(),
+      cachedWeeklyReviews(),
+      cachedSettings(),
+    ]);
+    return {
+      logs,
+      goals,
+      workouts,
+      review: reviews[0] ?? null,
+      activeFocus: settings.activeFocus,
+      configured: true,
+      error: null,
+    };
+  } catch (err) {
+    console.error("loadHome failed", err);
+    return {
+      logs: [],
+      goals: DEFAULT_GOALS,
+      workouts: [],
+      review: null,
+      activeFocus: null,
+      configured: true,
+      error: toErrorMessage(err),
+    };
   }
 }

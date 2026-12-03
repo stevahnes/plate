@@ -78,10 +78,16 @@ export function currentStage(
 }
 
 /**
- * A stable key for the current milestone, so the client regenerates (and caches)
- * the AI nudge exactly once per stage change / workout logged, not on every render.
+ * A stable key for the current "situation" — the signals that should trigger a
+ * fresh coaching nudge. Bumps only on real events (a meal or workout logged),
+ * never on the clock, so the nudge fires once per meaningful change.
  */
-export function milestoneKey(dateKey: string, stage: DayStageId, workouts: Workout[]): string {
-  const latest = workouts.slice().sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))[0];
-  return `${dateKey}:${stage}:${workouts.length}:${latest?.type ?? "none"}`;
+export function situationKey(
+  dateKey: string,
+  mealCount: number,
+  lastMealId: string,
+  workoutCount: number,
+  lastWorkoutId: string,
+): string {
+  return `${dateKey}:${mealCount}:${lastMealId}:${workoutCount}:${lastWorkoutId}`;
 }

@@ -12,14 +12,11 @@ import {
   EVIDENCE_GUARDRAIL,
 } from "@/lib/ai";
 import {
-  getActiveGoals,
-  getSettings,
-  getWeeklyReviews,
   saveSettings,
 } from "@/lib/sheets";
 import { saveGoals } from "@/app/actions/goals";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
-import { SHEETS_TAGS } from "@/lib/queries";
+import { cachedGoals, cachedSettings, cachedWeeklyReviews, SHEETS_TAGS } from "@/lib/queries";
 import { MACROS } from "@/lib/macros";
 import { formatGoalRange } from "@/lib/goals";
 
@@ -99,9 +96,9 @@ export interface DiscussResult {
 /** Builds the current-state context block the coach reasons over. */
 async function planContext(): Promise<string> {
   const [settings, goals, reviews] = await Promise.all([
-    getSettings(),
-    getActiveGoals(),
-    getWeeklyReviews(),
+    cachedSettings(),
+    cachedGoals(),
+    cachedWeeklyReviews(),
   ]);
   const latest = reviews[0] ?? null;
   const focus = settings.activeFocus ?? latest?.focus_metric ?? null;

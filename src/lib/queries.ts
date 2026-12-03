@@ -4,6 +4,7 @@ import { cache } from "react";
 import {
   getActiveGoals,
   getLogs,
+  getLogsSince,
   getSavedFoods,
   getSettings,
   getWeeklyReviews,
@@ -36,6 +37,14 @@ const REVALIDATE = 60;
  */
 export const cachedLogs = cache(
   unstable_cache(getLogs, ["sheets-logs"], {
+    tags: [SHEETS_TAGS.logs],
+    revalidate: REVALIDATE,
+  }),
+);
+
+/** Windowed logs (last `days` days of UTC), same tag so writes bust it too. */
+export const cachedLogsSince = cache(
+  unstable_cache(getLogsSince, ["sheets-logs-since"], {
     tags: [SHEETS_TAGS.logs],
     revalidate: REVALIDATE,
   }),

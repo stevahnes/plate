@@ -11,6 +11,7 @@ import {
   EVIDENCE_GUARDRAIL,
 } from "@/lib/ai";
 import { buildCoachContext } from "@/lib/coach-context";
+import type { CoachTrigger } from "@/lib/types";
 import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 
 const stageSchema = z.object({
@@ -28,16 +29,14 @@ export interface StageCoachingResult {
 }
 
 /**
- * Generates a proactive coaching nudge for the current day milestone. Called once
- * per milestone by the Home Today view (the client caches the result per
- * `day:stage:workoutSig`, so this does not run on every render).
+ * Generates a coaching nudge in response to a real event (a meal or workout was
+ * just logged). The client caches the result per `situationKey`, so this runs at
+ * most once per meaningful change — never on bare clock ticks.
  */
 export async function getStageCoaching(args: {
-  stage: string;
-  stageLabel: string;
   tz: string;
-  hour: number;
-  localTime: string;
+  nowIso: string;
+  trigger: CoachTrigger | null;
 }): Promise<StageCoachingResult> {
   if (process.env.APP_PASSCODE) {
     const store = await cookies();
@@ -47,11 +46,15 @@ export async function getStageCoaching(args: {
   if (!isAIConfigured()) return { ok: false, error: "AI is not configured." };
 
   try {
-    const hour =
-      Number.isInteger(args.hour) && args.hour >= 0 && args.hour <= 23
-        ? args.hour
-        : new Date().getHours();
-    const { contextText } = await buildCoachContext({ tz: args.tz, hour, localTime: args.localTime });
+    const { contextText, trigger: triggerBlock } = await buildCoachContext({
+      tz: args.tz,
+      nowIso: args.nowIso,
+      trigger: args.trigger,
+    });
+
+    const triggerSystemLine = triggerBlock
+      ? `\n\nThe user just logged something:\n${triggerBlock.line}\n${triggerBlock.guidance}`
+      : "";
 
     const { object, usage } = await generateObject({
       model: mealModel,
@@ -73,11 +76,12 @@ export async function getStageCoaching(args: {
             "- Factor in the week's pacing and their current focus.\n" +
             "- If everything is on track, say so briefly and encouragingly — do NOT invent problems.\n" +
             "Never invent numbers; use the figures given.\n\n" +
-            EVIDENCE_GUARDRAIL,
+            EVIDENCE_GUARDRAIL +
+            triggerSystemLine,
         },
         {
           role: "user",
-          content: `Day stage: ${args.stageLabel} (${args.stage}).\n\n--- CONTEXT ---\n${contextText}`,
+          content: `--- CONTEXT ---\n${contextText}`,
         },
       ],
     });

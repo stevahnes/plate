@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import Link from "next/link";
 import { Clock, MapPin, Plus } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,15 +34,17 @@ export function DayLog({
   const activeDate =
     dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : toDateKey();
 
-  const dayLogs = logsOnLocalDay(logs, activeDate);
-  const totals = sumTotals(dayLogs);
-
-  const grouped = MEAL_TYPES.map((type) => ({
-    type,
-    items: dayLogs
-      .filter((l) => l.meal_type === type)
-      .sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1)),
-  })).filter((g) => g.items.length > 0);
+  const { dayLogs, totals, grouped } = useMemo(() => {
+    const dayLogs = logsOnLocalDay(logs, activeDate);
+    const totals = sumTotals(dayLogs);
+    const grouped = MEAL_TYPES.map((type) => ({
+      type,
+      items: dayLogs
+        .filter((l) => l.meal_type === type)
+        .sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1)),
+    })).filter((g) => g.items.length > 0);
+    return { dayLogs, totals, grouped };
+  }, [logs, activeDate]);
 
   const addHref = `/add?from=${encodeURIComponent(`/log?date=${activeDate}`)}`;
   const calorieMacro = MACROS[0];

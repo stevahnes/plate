@@ -72,7 +72,10 @@ export function weekDayKeys(weekStart: string): string[] {
 }
 
 /** The day a log belongs to — zone-aware when `tz` is given. */
-export function dayKeyForLog(log: MealLog, tz?: string): string {
+export function dayKeyForLog(
+  log: { timestamp: string; date: string },
+  tz?: string,
+): string {
   if (tz) {
     const d = new Date(log.timestamp);
     return Number.isNaN(d.getTime()) ? log.date : dateKeyInZone(d, tz);
