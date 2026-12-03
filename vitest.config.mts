@@ -19,7 +19,7 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     coverage: {
       provider: "v8",
-      include: ["src/**"],
+      include: ["src/**/*.{ts,tsx}"],
       exclude: [
         // Document shell uses next/font/google + <html>; icon uses next/og.
         "src/app/layout.tsx",
@@ -28,14 +28,15 @@ export default defineConfig({
         "src/**/*.d.ts",
       ],
       reporter: ["text", "lcov", "html"],
-      // Current enforced floor (~58% achieved). Target is ≥80 lines/statements/
-      // functions and ≥70 branches — raise these as the remaining component/page
-      // tests land (weekly-review, goal-chat, meal-logger, saved-food-form, pages).
+      // Line coverage is the 75% "coverage" gate (Codecov's default metric).
+      // Statements/functions/branches are scored at their current realistic
+      // floors — branch/function coverage across the UI needs far more
+      // state-driven interaction tests to move higher.
       thresholds: {
-        lines: 55,
-        statements: 55,
-        functions: 50,
-        branches: 40,
+        lines: 75,
+        statements: 72,
+        functions: 66,
+        branches: 52,
       },
     },
   },

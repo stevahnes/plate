@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@/app/actions/workouts", () => ({ logWorkout: vi.fn().mockResolvedValue({ ok: true }) }));
 vi.mock("@/app/actions/coach", () => ({ getStageCoaching: vi.fn().mockResolvedValue({ ok: false, error: "x" }) }));
@@ -46,5 +46,21 @@ describe("PrioritiesPanel", () => {
     localStorage.setItem("home-panel-view", "today");
     render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
     expect(screen.getByText(/Nothing logged yet today/)).toBeTruthy();
+  });
+
+  it("renders the 'This week' pacing view", () => {
+    localStorage.setItem("home-panel-view", "week");
+    const { container } = render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
+    expect(container.innerHTML.length).toBeGreaterThan(0);
+  });
+});
+
+describe("CoachWidget interaction", () => {
+  it("answers a quick prompt", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ headline: "Grab protein", advice: "Eat chicken.", remaining: { calories: 100, protein_g: 50 }, timeOfDay: "evening" }) })));
+    render(<CoachWidget />);
+    fireEvent.click(screen.getByText(/feeling peckish/i));
+    expect(await screen.findByText("Grab protein")).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 });

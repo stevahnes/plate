@@ -145,8 +145,6 @@ This endpoint is disabled when `NODE_ENV=production`.
   `generateObject`, enforcing a `zod`
   schema so the result maps cleanly onto the `Logs` columns. Images are resized on the
   client (`src/lib/image.ts`) before upload to keep the payload small.
-- **`/api/suggest`** — a Route Handler that uses `generateText` to suggest a quick meal
-  based on your remaining calories/protein, the time of day, and an optional location.
 
 The model id and reasoning effort are centralized in `src/lib/ai.ts` and configurable via
 `OPENAI_MODEL` and `OPENAI_REASONING_EFFORT`.
@@ -165,7 +163,6 @@ src/
     trends/page.tsx       # Recharts analytics
     weekly/page.tsx       # AI weekly recap + macro-aligned focus
     actions/              # Server Actions (meals, goals, weekly)
-    api/suggest/route.ts  # AI suggestion route handler
     api/seed/route.ts     # Dev-only sample data seeder
     error.tsx, loading.tsx
   components/

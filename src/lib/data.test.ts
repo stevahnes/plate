@@ -24,7 +24,15 @@ import {
   loadWorkouts,
 } from "./data";
 import { isSheetsConfigured } from "./sheets";
-import { cachedGoals, cachedLogs } from "./queries";
+import {
+  cachedGoals,
+  cachedLogs,
+  cachedLogsSince,
+  cachedSavedFoods,
+  cachedSettings,
+  cachedWeeklyReviews,
+  cachedWorkouts,
+} from "./queries";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -75,5 +83,44 @@ describe("error paths", () => {
     expect(res.logs).toEqual([]);
     expect(res.error).toContain("boom");
     expect(res.configured).toBe(true);
+  });
+
+  it("degrades each narrow loader on read failure", async () => {
+    vi.mocked(isSheetsConfigured).mockReturnValue(true);
+
+    vi.mocked(cachedLogs).mockRejectedValueOnce(new Error("x"));
+    expect((await loadLogs()).error).toContain("x");
+
+    vi.mocked(cachedGoals).mockRejectedValueOnce(new Error("x"));
+    expect((await loadGoals()).error).toContain("x");
+
+    vi.mocked(cachedSavedFoods).mockRejectedValueOnce(new Error("x"));
+    expect((await loadSavedFoods()).error).toContain("x");
+
+    vi.mocked(cachedWorkouts).mockRejectedValueOnce(new Error("x"));
+    expect((await loadWorkouts()).error).toContain("x");
+  });
+
+  it("degraded weekly/settings/review loaders return safe defaults", async () => {
+    vi.mocked(isSheetsConfigured).mockReturnValue(true);
+
+    vi.mocked(cachedWeeklyReviews).mockRejectedValueOnce(new Error("x"));
+    expect((await loadWeekly()).error).toContain("x");
+
+    vi.mocked(cachedWeeklyReviews).mockRejectedValueOnce(new Error("x"));
+    expect(await loadLatestReview()).toBeNull();
+
+    vi.mocked(cachedSettings).mockRejectedValueOnce(new Error("x"));
+    expect((await loadSettings()).activeFocus).toBeNull();
+  });
+
+  it("degraded windowed loaders return safe defaults", async () => {
+    vi.mocked(isSheetsConfigured).mockReturnValue(true);
+
+    vi.mocked(cachedLogsSince).mockRejectedValueOnce(new Error("x"));
+    expect((await loadDataSince(30)).error).toContain("x");
+
+    vi.mocked(cachedLogsSince).mockRejectedValueOnce(new Error("x"));
+    expect((await loadHome()).error).toContain("x");
   });
 });

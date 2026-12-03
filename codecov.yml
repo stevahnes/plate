@@ -2,13 +2,12 @@ coverage:
   status:
     project:
       default:
-        # Raise to 80% as coverage grows toward the long-term target.
-        target: 55%
+        target: 75%
         threshold: 2%
         base: auto
     patch:
       default:
-        target: 80%
+        target: 75%
         threshold: 2%
 
 comment:

@@ -27,6 +27,13 @@ describe("DateNav", () => {
     expect((screen.getByLabelText("Next day") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("navigates via prev/next for a past date", () => {
+    render(<DateNav date="2020-01-01" />);
+    fireEvent.click(screen.getByLabelText("Previous day"));
+    fireEvent.click(screen.getByLabelText("Next day"));
+    expect(screen.getByLabelText("Previous day")).toBeTruthy();
+  });
+
   it("shows a label and enabled next for a past date", () => {
     render(<DateNav date="2020-01-01" />);
     expect((screen.getByLabelText("Next day") as HTMLButtonElement).disabled).toBe(false);

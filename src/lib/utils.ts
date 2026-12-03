@@ -56,9 +56,9 @@ export function formatLocalTime(timestamp: string): string {
 
 /**
  * YYYY-MM-DD for a given instant in an explicit IANA zone. Only needed where the
- * day key must be derived on the server (the suggest route, which is handed the
- * browser's zone); elsewhere prefer `toDateKey`/`dateKeyFromTimestamp`, which
- * already follow the device.
+ * day key must be derived on the server in an explicit zone (e.g. the coach
+ * context, which receives the browser's zone); elsewhere prefer
+ * `toDateKey`/`dateKeyFromTimestamp`, which already follow the device.
  */
 export function dateKeyInZone(date: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {

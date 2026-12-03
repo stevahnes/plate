@@ -34,6 +34,9 @@ jobs:
         with:
           files: coverage/lcov.info
           flags: unittests
-          fail_ci_if_error: true
+          # Don't let a Codecov infra/token hiccup block merges; coverage is
+          # already gated in `npm run test:coverage` (vitest thresholds).
+          fail_ci_if_error: false
         env:
+          # Only required for private repos — public repos upload tokenless.
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
