@@ -18,7 +18,7 @@ vi.mock("@/lib/queries", () => ({ SHEETS_TAGS: { logs: "sheets:logs" } }));
 import { analyzeMealImage, refineMealAnalysis, removeLog, saveLog } from "./meals";
 import { generateObject } from "ai";
 import { isAIConfigured } from "@/lib/ai";
-import { appendLog } from "@/lib/sheets";
+import { appendLog, deleteLog } from "@/lib/sheets";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -75,5 +75,33 @@ describe("saveLog", () => {
 describe("removeLog", () => {
   it("deletes by id", async () => {
     expect((await removeLog("id1")).ok).toBe(true);
+  });
+});
+
+describe("error branches", () => {
+  it("analyzeMealImage returns an error when generation throws", async () => {
+    vi.mocked(generateObject).mockRejectedValueOnce(new Error("model down"));
+    const res = await analyzeMealImage([{ data: "base64" }]);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("model down");
+  });
+
+  it("refineMealAnalysis returns the refined estimate on success", async () => {
+    vi.mocked(generateObject).mockResolvedValueOnce({
+      object: { meal_type: "Lunch", description: "Smaller", food_name: "Salad", calories: 350, protein_g: 20, carbs_g: 30, fats_g: 15, cholesterol_mg: 40, fibre_g: 4, reply: "Trimmed." },
+      usage: {},
+    } as never);
+    const res = await refineMealAnalysis({
+      current: { meal_type: "Lunch", description: "", food_name: "Salad", calories: 500, protein_g: 30, carbs_g: 40, fats_g: 20, cholesterol_mg: 50, fibre_g: 5 },
+      message: "too big",
+    });
+    expect(res.ok).toBe(true);
+    expect(res.data?.calories).toBe(350);
+  });
+
+  it("removeLog surfaces a delete failure", async () => {
+    vi.mocked(deleteLog).mockRejectedValueOnce(new Error("sheet down"));
+    const res = await removeLog("id1");
+    expect(res.ok).toBe(false);
   });
 });

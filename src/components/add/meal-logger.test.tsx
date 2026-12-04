@@ -15,8 +15,8 @@ vi.mock("@/app/actions/saved-foods", () => ({
 
 import { useRouter } from "next/navigation";
 import { MealLogger } from "./meal-logger";
-import { analyzeMealImage, saveLog } from "@/app/actions/meals";
-import { recordSavedFoodUsage } from "@/app/actions/saved-foods";
+import { analyzeMealImage, refineMealAnalysis, saveLog } from "@/app/actions/meals";
+import { createSavedFood, recordSavedFoodUsage } from "@/app/actions/saved-foods";
 import type { SavedFood } from "@/lib/types";
 import { toDateTimeLocalValue } from "@/lib/utils";
 
@@ -249,5 +249,60 @@ describe("MealLogger after a failed save", () => {
 
     expect(await screen.findByText(/network down/, undefined, SETTLE)).toBeTruthy();
     expect(screen.queryByText(/Saved! Log another below\./)).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Confirm-phase flows. Recovered from b73d0ec, which a force-push      */
+/* dropped from main; rebased onto `reachConfirm` so these wait for the  */
+/* confirm screen's buttons to be enabled before clicking them.          */
+/* ------------------------------------------------------------------ */
+
+describe("MealLogger confirm-phase flows", () => {
+  it("challenges the AI and updates the estimate", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm("salad");
+
+    vi.mocked(refineMealAnalysis).mockResolvedValueOnce({
+      ok: true,
+      data: { ...analysis, reply: "You're right — lowered it.", calories: 400 },
+    } as never);
+    fireEvent.change(screen.getByPlaceholderText(/was a small portion/), {
+      target: { value: "seems high" },
+    });
+    fireEvent.click(screen.getByLabelText("Send to the AI"));
+
+    expect(await screen.findByText(/lowered it/, undefined, SETTLE)).toBeTruthy();
+  });
+
+  it("saves as a frequent food via createSavedFood", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm("salad");
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText(/Unit/), { target: { value: "portion" } });
+    fireEvent.click(screen.getByText("Save meal"));
+
+    await waitFor(() => expect(saveLog).toHaveBeenCalled(), SETTLE);
+    await waitFor(
+      () =>
+        expect(createSavedFood).toHaveBeenCalledWith(
+          expect.objectContaining({ serving_unit: "portion" }),
+        ),
+      SETTLE,
+    );
+  });
+
+  it("attaches and then removes a photo", async () => {
+    const { container } = render(<MealLogger aiEnabled={false} savedFoods={[]} returnTo="/log" />);
+    const upload = container.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+    fireEvent.change(upload, {
+      target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] },
+    });
+
+    const removeBtn = await screen.findByLabelText("Remove photo 1", undefined, SETTLE);
+    fireEvent.click(removeBtn);
+
+    expect(screen.queryByLabelText("Remove photo 1")).toBeNull();
   });
 });

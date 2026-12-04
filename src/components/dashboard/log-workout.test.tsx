@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("@/app/actions/workouts", () => ({ logWorkout: vi.fn().mockResolvedValue({ ok: true }) }));
 
 import { LogWorkout } from "./log-workout";
+import { logWorkout } from "@/app/actions/workouts";
 import type { Workout } from "@/lib/types";
 
 const workout: Workout = {
@@ -20,5 +21,12 @@ describe("LogWorkout", () => {
   it("renders with none logged", () => {
     const { container } = render(<LogWorkout todaysWorkouts={[]} />);
     expect(container.innerHTML.length).toBeGreaterThan(0);
+  });
+
+  it("logs a workout type on click", async () => {
+    render(<LogWorkout todaysWorkouts={[]} />);
+    fireEvent.click(screen.getByText("Log workout"));
+    fireEvent.click(screen.getByText("Run"));
+    await waitFor(() => expect(logWorkout).toHaveBeenCalledWith({ type: "Run", note: undefined }));
   });
 });
