@@ -4,7 +4,6 @@ import { cache } from "react";
 import {
   getActiveGoals,
   getLogs,
-  getLogsSince,
   getSavedFoods,
   getSettings,
   getWeeklyReviews,
@@ -13,7 +12,7 @@ import {
 
 /**
  * Cache tags for the Sheets-backed data. Reads below are cached under these tags;
- * write actions call `revalidateTag(...)` so a user's own edits show up instantly
+ * write actions call `updateTag(...)` so a user's own edits show up instantly
  * instead of waiting out the `revalidate` safety window.
  */
 export const SHEETS_TAGS = {
@@ -30,21 +29,14 @@ export const SHEETS_TAGS = {
 const REVALIDATE = 60;
 
 /**
- * Cached Sheets getters. `unstable_cache` persists the result across requests
+ * Cached Sheets getters — exactly one entry per tab, so every view of the same
+ * data shares a single read and a single TTL. `unstable_cache` persists the result across requests
  * (busted per tag on write); the outer React `cache()` dedupes repeat calls
  * within a single render (e.g. the dashboard reads logs in three widgets), so a
  * cold render still makes at most one round-trip per tab.
  */
 export const cachedLogs = cache(
   unstable_cache(getLogs, ["sheets-logs"], {
-    tags: [SHEETS_TAGS.logs],
-    revalidate: REVALIDATE,
-  }),
-);
-
-/** Windowed logs (last `days` days of UTC), same tag so writes bust it too. */
-export const cachedLogsSince = cache(
-  unstable_cache(getLogsSince, ["sheets-logs-since"], {
     tags: [SHEETS_TAGS.logs],
     revalidate: REVALIDATE,
   }),

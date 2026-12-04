@@ -61,6 +61,21 @@ export function passcodeToken(passcode: string, role: Role): Promise<string> {
 }
 
 /**
+ * Whether `cookieValue` is the token for this passcode + role. The single
+ * comparison path for the whole app — `proxy` runs on every request and used to
+ * compare with `===`, which left the constant-time compare below only covering
+ * the slower server-side checks.
+ */
+export async function verifyToken(
+  cookieValue: string | undefined,
+  passcode: string,
+  role: Role,
+): Promise<boolean> {
+  if (!cookieValue) return false;
+  return timingSafeEqual(cookieValue, await passcodeToken(passcode, role));
+}
+
+/**
  * Resolves which role the cookie represents, or null if it matches neither
  * configured passcode (unauthenticated / invalid token).
  */
@@ -68,15 +83,13 @@ export async function getSessionRole(cookieValue: string | undefined): Promise<R
   if (!cookieValue) return null;
 
   const editPasscode = process.env.APP_PASSCODE;
-  if (editPasscode) {
-    const editToken = await passcodeToken(editPasscode, "edit");
-    if (timingSafeEqual(cookieValue, editToken)) return "edit";
+  if (editPasscode && (await verifyToken(cookieValue, editPasscode, "edit"))) {
+    return "edit";
   }
 
   const viewPasscode = process.env.APP_VIEW_PASSCODE;
-  if (viewPasscode) {
-    const viewToken = await passcodeToken(viewPasscode, "view");
-    if (timingSafeEqual(cookieValue, viewToken)) return "view";
+  if (viewPasscode && (await verifyToken(cookieValue, viewPasscode, "view"))) {
+    return "view";
   }
 
   return null;

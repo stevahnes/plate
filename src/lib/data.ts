@@ -3,12 +3,13 @@ import { isSheetsConfigured } from "./sheets";
 import {
   cachedGoals,
   cachedLogs,
-  cachedLogsSince,
   cachedSavedFoods,
   cachedSettings,
   cachedWeeklyReviews,
   cachedWorkouts,
 } from "./queries";
+import { addDaysKey, dayKeyForLog } from "./weekly";
+import { toDateKey } from "./utils";
 import {
   DEFAULT_GOALS,
   type Goals,
@@ -171,22 +172,38 @@ export async function loadWorkouts(): Promise<LoadedWorkouts> {
   }
 }
 
-/** UTC window (days) shipped to clients that only need recent history. */
+/**
+ * Local-day windows (in days) for pages that don't need the full history. The
+ * whole app reads the Logs tab through the single `cachedLogs` entry; these
+ * windows are applied in memory afterwards, purely to trim what gets serialized
+ * to the client. Reading the tab through a second cache key instead would mean a
+ * second Sheets round-trip and a second TTL, letting two views of the same day
+ * disagree with each other.
+ */
 export const HOME_WINDOW_DAYS = 10;
 export const TRENDS_WINDOW_DAYS = 35;
 
+/**
+ * The logs falling in the last `days` local days, inclusive of both today and
+ * the day exactly `days` back.
+ *
+ * Bucketing goes through `dayKeyForLog`, which falls back to the row's stored
+ * `date` column when its `timestamp` won't parse — the same fallback every other
+ * day view uses, so a hand-edited row stays visible here too. Day keys are
+ * `YYYY-MM-DD`, so a lexicographic compare is already chronological.
+ */
+export function logsWithinDays(logs: MealLog[], days: number): MealLog[] {
+  const cutoff = addDaysKey(toDateKey(), -days);
+  return logs.filter((l) => {
+    const key = dayKeyForLog(l);
+    return key !== "" && key >= cutoff;
+  });
+}
+
 /** Windowed logs + goals for pages that don't need the full history (e.g. trends). */
 export async function loadDataSince(days: number): Promise<LoadedData> {
-  if (!isSheetsConfigured()) {
-    return { logs: [], goals: DEFAULT_GOALS, configured: false, error: null };
-  }
-  try {
-    const [logs, goals] = await Promise.all([cachedLogsSince(days), cachedGoals()]);
-    return { logs, goals, configured: true, error: null };
-  } catch (err) {
-    console.error("loadDataSince failed", err);
-    return { logs: [], goals: DEFAULT_GOALS, configured: true, error: toErrorMessage(err) };
-  }
+  const { logs, goals, configured, error } = await loadData();
+  return { logs: logsWithinDays(logs, days), goals, configured, error };
 }
 
 export interface LoadedHome {
@@ -196,12 +213,34 @@ export interface LoadedHome {
   review: WeeklyReview | null;
   activeFocus: WeeklyFocusMetric | null;
   configured: boolean;
+  /**
+   * The logs read failed, so `logs` is empty for want of data rather than
+   * because the day is empty. The Today view must say so instead of claiming
+   * nothing was logged.
+   */
+  logsUnavailable: boolean;
   error: string | null;
 }
 
+/** Unwraps one settled read, logging and falling back without failing the rest. */
+function settled<T>(
+  result: PromiseSettledResult<T>,
+  fallback: T,
+  label: string,
+): { value: T; error: string | null } {
+  if (result.status === "fulfilled") return { value: result.value, error: null };
+  console.error(`loadHome: ${label} read failed`, result.reason);
+  return { value: fallback, error: toErrorMessage(result.reason) };
+}
+
 /**
- * Everything the Home page needs in one parse — windowed logs plus goals,
- * workouts, the latest review, and the live focus. Called once (item 8).
+ * Everything the Home page needs in one parse — logs (windowed) plus goals,
+ * workouts, the latest review, and the live focus.
+ *
+ * Deliberately `allSettled`, not `all`: these are five independent reads behind
+ * one call, and `all` rejects on the first failure, so a hiccup reading workouts
+ * or the weekly review used to discard the logs too and render the day as empty.
+ * Each source now falls back on its own.
  */
 export async function loadHome(): Promise<LoadedHome> {
   if (!isSheetsConfigured()) {
@@ -212,36 +251,40 @@ export async function loadHome(): Promise<LoadedHome> {
       review: null,
       activeFocus: null,
       configured: false,
+      logsUnavailable: false,
       error: null,
     };
   }
-  try {
-    const [logs, goals, workouts, reviews, settings] = await Promise.all([
-      cachedLogsSince(HOME_WINDOW_DAYS),
+
+  const [logsResult, goalsResult, workoutsResult, reviewsResult, settingsResult] =
+    await Promise.allSettled([
+      cachedLogs(),
       cachedGoals(),
       cachedWorkouts(),
       cachedWeeklyReviews(),
       cachedSettings(),
     ]);
-    return {
-      logs,
-      goals,
-      workouts,
-      review: reviews[0] ?? null,
-      activeFocus: settings.activeFocus,
-      configured: true,
-      error: null,
-    };
-  } catch (err) {
-    console.error("loadHome failed", err);
-    return {
-      logs: [],
-      goals: DEFAULT_GOALS,
-      workouts: [],
-      review: null,
-      activeFocus: null,
-      configured: true,
-      error: toErrorMessage(err),
-    };
-  }
+
+  const logs = settled<MealLog[]>(logsResult, [], "logs");
+  const goals = settled<Goals>(goalsResult, DEFAULT_GOALS, "goals");
+  const workouts = settled<Workout[]>(workoutsResult, [], "workouts");
+  const reviews = settled<WeeklyReview[]>(reviewsResult, [], "weekly reviews");
+  const settings = settled<{ activeFocus: WeeklyFocusMetric | null }>(
+    settingsResult,
+    { activeFocus: null },
+    "settings",
+  );
+
+  return {
+    logs: logsWithinDays(logs.value, HOME_WINDOW_DAYS),
+    goals: goals.value,
+    workouts: workouts.value,
+    review: reviews.value[0] ?? null,
+    activeFocus: settings.value.activeFocus,
+    configured: true,
+    logsUnavailable: logs.error !== null,
+    // Only the two reads the dashboard can't do without are worth a banner; a
+    // missing review, focus or workout list degrades quietly.
+    error: logs.error ?? goals.error,
+  };
 }

@@ -24,13 +24,18 @@ export function LogWorkout({ todaysWorkouts }: { todaysWorkouts: Workout[] }) {
   function submit(type: WorkoutType) {
     setError(null);
     startTransition(async () => {
-      const res = await logWorkout({ type, note: note.trim() || undefined });
-      if (res.ok) {
-        setOpen(false);
-        setNote("");
-        router.refresh();
-      } else {
-        setError(res.error ?? "Couldn't log the workout.");
+      try {
+        const res = await logWorkout({ type, note: note.trim() || undefined });
+        if (res.ok) {
+          setOpen(false);
+          setNote("");
+          router.refresh();
+        } else {
+          setError(res.error ?? "Couldn't log the workout.");
+        }
+      } catch (err) {
+        console.error("logWorkout failed", err);
+        setError(err instanceof Error ? err.message : "Couldn't log the workout.");
       }
     });
   }

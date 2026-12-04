@@ -46,4 +46,22 @@ describe("proxy", () => {
     const res = (await proxy(req("/", token))) as unknown as ProxyResult;
     expect(res.type).toBe("next");
   });
+
+  // G7 — proxy used to compare with `===`; it now shares `verifyToken` with
+  // `getSessionRole`. Same-length wrong token is the case a length-only
+  // short-circuit would wave through.
+  it("redirects a wrong cookie of exactly the right length", async () => {
+    process.env.APP_PASSCODE = "pw";
+    const token = await passcodeToken("pw", "edit");
+    const wrong = (token[0] === "0" ? "1" : "0") + token.slice(1);
+    const res = (await proxy(req("/", wrong))) as unknown as ProxyResult;
+    expect(res.type).toBe("redirect");
+  });
+
+  it("redirects a view token when no view passcode is configured", async () => {
+    process.env.APP_PASSCODE = "pw";
+    const token = await passcodeToken("vw", "view");
+    const res = (await proxy(req("/", token))) as unknown as ProxyResult;
+    expect(res.type).toBe("redirect");
+  });
 });

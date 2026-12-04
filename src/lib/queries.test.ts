@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./sheets", () => ({
   getLogs: vi.fn(async () => []),
-  getLogsSince: vi.fn(async () => []),
   getActiveGoals: vi.fn(async () => ({})),
   getSavedFoods: vi.fn(async () => []),
   getSettings: vi.fn(async () => ({ activeFocus: null })),
@@ -10,8 +9,9 @@ vi.mock("./sheets", () => ({
   getWorkouts: vi.fn(async () => []),
 }));
 
-import { cachedGoals, cachedLogs, cachedLogsSince, cachedWorkouts, SHEETS_TAGS } from "./queries";
-import { getActiveGoals, getLogs, getLogsSince, getWorkouts } from "./sheets";
+import * as queries from "./queries";
+import { cachedGoals, cachedLogs, cachedWorkouts, SHEETS_TAGS } from "./queries";
+import { getActiveGoals, getLogs, getWorkouts } from "./sheets";
 
 describe("SHEETS_TAGS", () => {
   it("defines one tag per entity", () => {
@@ -27,15 +27,26 @@ describe("cached readers", () => {
     expect(getLogs).toHaveBeenCalled();
   });
 
-  it("cachedLogsSince passes the window through", async () => {
-    await cachedLogsSince(30);
-    expect(getLogsSince).toHaveBeenCalledWith(30);
-  });
-
   it("cachedGoals / cachedWorkouts delegate", async () => {
     await cachedGoals();
     await cachedWorkouts();
     expect(getActiveGoals).toHaveBeenCalled();
     expect(getWorkouts).toHaveBeenCalled();
+  });
+});
+
+describe("one cache entry per tab", () => {
+  it("exposes exactly one cached reader for the Logs tab", () => {
+    const logReaders = Object.keys(queries).filter((k) => /^cachedLogs/.test(k));
+    expect(logReaders).toEqual(["cachedLogs"]);
+  });
+
+  it("tags the logs reader so writes bust every view of the day", async () => {
+    // `vitest.setup.tsx` collapses `unstable_cache(fn, keys, opts)` to `fn`, so
+    // the tag itself isn't observable here; pin the constant the write actions
+    // pass to `updateTag` instead.
+    expect(SHEETS_TAGS.logs).toBe("sheets:logs");
+    await cachedLogs();
+    expect(getLogs).toHaveBeenCalled();
   });
 });

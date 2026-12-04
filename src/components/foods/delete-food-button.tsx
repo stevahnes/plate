@@ -12,8 +12,20 @@ export function DeleteFoodButton({ id }: { id: string }) {
   function onDelete() {
     if (!confirm("Delete this saved food?")) return;
     startTransition(async () => {
-      await removeSavedFood(id);
-      router.refresh();
+      // Surface both a rejected action (network/500 — would otherwise strand the
+      // spinner) and an `ok: false` result, which used to refresh silently and
+      // leave the row sitting there as if nothing had happened.
+      try {
+        const res = await removeSavedFood(id);
+        if (!res.ok) {
+          alert(res.error ?? "Couldn't delete the saved food. Please try again.");
+          return;
+        }
+        router.refresh();
+      } catch (err) {
+        console.error("delete failed", err);
+        alert(err instanceof Error ? err.message : "Couldn't delete the saved food.");
+      }
     });
   }
 

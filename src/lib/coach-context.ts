@@ -3,7 +3,7 @@ import { cachedGoals, cachedLogs, cachedSettings, cachedWorkouts } from "./queri
 import { sumTotals } from "./nutrition";
 import { evaluateGoal } from "./goals";
 import { computeWeekPacing } from "./insights";
-import { currentWeekStart, logsInWeek, weekDayKeys } from "./weekly";
+import { currentWeekStart, dayKeyForLog, logsInWeek, weekDayKeys } from "./weekly";
 import { MACROS } from "./macros";
 import { dateKeyInZone, hourInZone } from "./utils";
 import type { CoachTrigger, MealLog, Workout } from "./types";
@@ -168,11 +168,12 @@ export async function buildCoachContext(args: {
       ? args.localTime
       : now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
 
-  const todayLogs = allLogs.filter(
-    (l: MealLog) => dateKeyInZone(new Date(l.timestamp), timeZone) === today,
-  );
+  // `dayKeyForLog`, not `dateKeyInZone` directly: a row whose `timestamp` won't
+  // parse would otherwise hand an Invalid Date to Intl, which throws RangeError
+  // and takes the whole coach call down. This falls back to the row's `date`.
+  const todayLogs = allLogs.filter((l: MealLog) => dayKeyForLog(l, timeZone) === today);
   const todayWorkouts = allWorkouts.filter(
-    (w: Workout) => dateKeyInZone(new Date(w.timestamp), timeZone) === today,
+    (w: Workout) => dayKeyForLog(w, timeZone) === today,
   );
   const totals = sumTotals(todayLogs);
   const { label: timeOfDay, guidance } = timeContext(hour);

@@ -43,10 +43,13 @@ export function PrioritiesPanel({
   logs,
   goals,
   workouts,
+  logsUnavailable = false,
 }: {
   logs: MealLog[];
   goals: Goals;
   workouts: Workout[];
+  /** The logs read failed — the day is unknown, not empty. */
+  logsUnavailable?: boolean;
 }) {
   const isClient = useIsClient();
   const [view, setView] = useState<View>("today");
@@ -112,7 +115,12 @@ export function PrioritiesPanel({
         {!isClient ? (
           <PacingSkeletonRows />
         ) : view === "today" ? (
-          <TodayView logs={logs} goals={goals} workouts={workouts} />
+          <TodayView
+            logs={logs}
+            goals={goals}
+            workouts={workouts}
+            logsUnavailable={logsUnavailable}
+          />
         ) : (
           <WeekPacing logs={logs} goals={goals} />
         )}
@@ -129,10 +137,12 @@ function TodayView({
   logs,
   goals,
   workouts,
+  logsUnavailable,
 }: {
   logs: MealLog[];
   goals: Goals;
   workouts: Workout[];
+  logsUnavailable: boolean;
 }) {
   const { todayLogs, todayWorkouts, totals, stage, trigger, key } = useMemo(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -193,6 +203,7 @@ function TodayView({
   const inFlight = useRef<string | null>(null);
 
   useEffect(() => {
+    if (logsUnavailable) return;      // the day is unknown — don't coach on a guess
     if (cached) return;               // already generated for this situation
     if (fetched?.key === key) return; // already fetched (or failed) this situation
     if (!trigger) return;             // nothing logged yet today — no ghost nudges
@@ -231,10 +242,10 @@ function TodayView({
     return () => {
       cancelled = true;
     };
-  }, [key, cacheKey, cached, fetched, trigger]);
+  }, [key, cacheKey, cached, fetched, trigger, logsUnavailable]);
 
   const nudge = cached ?? (fetched?.key === key ? fetched.value : null);
-  const loading = !!trigger && !cached && fetched?.key !== key;
+  const loading = !!trigger && !logsUnavailable && !cached && fetched?.key !== key;
 
   return (
     <div className="space-y-4">
@@ -273,6 +284,13 @@ function TodayView({
             ))}
           </div>
         </div>
+      ) : logsUnavailable ? (
+        /* An empty `logs` after a failed read is not an empty day — saying so is
+           what makes an intermittent read failure visible instead of silent. */
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <AlertTriangle className="size-4 shrink-0 text-destructive" />
+          Couldn&apos;t load today&apos;s meals. Check your connection and refresh.
+        </p>
       ) : (
         <p className="text-sm text-muted-foreground">
           Nothing logged yet today — log your first meal to see your progress.

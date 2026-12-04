@@ -30,12 +30,18 @@ export default async function HomePage() {
 
 /** Loads everything the dashboard needs once (item 8), then renders the widgets. */
 async function HomeContent() {
-  const { logs, goals, workouts, review, activeFocus, error } = await loadHome();
+  const { logs, goals, workouts, review, activeFocus, logsUnavailable, error } =
+    await loadHome();
   return (
     <>
       {error ? <ErrorBanner error={error} /> : null}
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
-        <PrioritiesPanel logs={logs} goals={goals} workouts={workouts} />
+        <PrioritiesPanel
+          logs={logs}
+          goals={goals}
+          workouts={workouts}
+          logsUnavailable={logsUnavailable}
+        />
         <div className="grid min-w-0 gap-6">
           <WeeklyFocusWidget review={review} logs={logs} activeFocus={activeFocus} />
           <CoachWidget />

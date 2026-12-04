@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { AUTH_COOKIE, getSessionRole, isPasscodeConfigured, passcodeToken } from "./auth";
+import {
+  AUTH_COOKIE,
+  getSessionRole,
+  isPasscodeConfigured,
+  passcodeToken,
+  verifyToken,
+} from "./auth";
 
 const EDIT = "edit-pass-1";
 const VIEW = "view-pass-2";
@@ -60,5 +66,37 @@ describe("getSessionRole", () => {
 
   it("exposes the auth cookie name", () => {
     expect(AUTH_COOKIE).toBe("pt_auth");
+  });
+});
+
+// R11 / G7 — `verifyToken` is now the single comparison path for both
+// `getSessionRole` and `proxy`, so pin its accept/reject behaviour directly.
+describe("verifyToken", () => {
+  it("accepts the token for the matching passcode and role", async () => {
+    process.env.APP_PASSCODE = EDIT;
+    const token = await passcodeToken(EDIT, "edit");
+    expect(await verifyToken(token, EDIT, "edit")).toBe(true);
+  });
+
+  it("rejects a wrong token of exactly the same length", async () => {
+    process.env.APP_PASSCODE = EDIT;
+    const token = await passcodeToken(EDIT, "edit");
+    // Flip the first hex digit — same length, so the compare can't short-circuit
+    // on length and must actually compare the bytes.
+    const wrong = (token[0] === "0" ? "1" : "0") + token.slice(1);
+    expect(wrong).toHaveLength(token.length);
+    expect(await verifyToken(wrong, EDIT, "edit")).toBe(false);
+  });
+
+  it("rejects the right passcode under the wrong role", async () => {
+    process.env.APP_PASSCODE = EDIT;
+    const editToken = await passcodeToken(EDIT, "edit");
+    expect(await verifyToken(editToken, EDIT, "view")).toBe(false);
+  });
+
+  it("rejects a missing cookie", async () => {
+    process.env.APP_PASSCODE = EDIT;
+    expect(await verifyToken(undefined, EDIT, "edit")).toBe(false);
+    expect(await verifyToken("", EDIT, "edit")).toBe(false);
   });
 });

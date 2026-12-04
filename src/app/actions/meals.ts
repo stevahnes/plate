@@ -291,6 +291,8 @@ export async function saveLog(input: {
     revalidatePath("/");
     revalidatePath("/log");
     revalidatePath("/trends");
+    // The logger now stays on /add after a save, so this page needs busting too.
+    revalidatePath("/add");
     return { ok: true };
   } catch (err) {
     console.error("saveLog failed", err);

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AUTH_COOKIE, passcodeToken } from "@/lib/auth";
+import { AUTH_COOKIE, verifyToken } from "@/lib/auth";
 
 export async function proxy(req: NextRequest) {
   const editPasscode = process.env.APP_PASSCODE;
@@ -10,13 +10,11 @@ export async function proxy(req: NextRequest) {
   const cookie = req.cookies.get(AUTH_COOKIE)?.value;
 
   if (cookie) {
-    const editToken = await passcodeToken(editPasscode, "edit");
-    if (cookie === editToken) return NextResponse.next();
+    if (await verifyToken(cookie, editPasscode, "edit")) return NextResponse.next();
 
     const viewPasscode = process.env.APP_VIEW_PASSCODE;
-    if (viewPasscode) {
-      const viewToken = await passcodeToken(viewPasscode, "view");
-      if (cookie === viewToken) return NextResponse.next();
+    if (viewPasscode && (await verifyToken(cookie, viewPasscode, "view"))) {
+      return NextResponse.next();
     }
   }
 

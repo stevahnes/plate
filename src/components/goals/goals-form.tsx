@@ -79,11 +79,16 @@ export function GoalsForm({
     ) as GoalsInput;
 
     startTransition(async () => {
-      const res = await saveGoals(payload);
-      if (res.ok) {
-        setSaved(true);
-      } else {
-        setError(res.error ?? "Failed to save goals.");
+      try {
+        const res = await saveGoals(payload);
+        if (res.ok) {
+          setSaved(true);
+        } else {
+          setError(res.error ?? "Failed to save goals.");
+        }
+      } catch (err) {
+        console.error("saveGoals failed", err);
+        setError(err instanceof Error ? err.message : "Failed to save goals.");
       }
     });
   }

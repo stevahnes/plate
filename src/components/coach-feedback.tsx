@@ -78,23 +78,28 @@ export function CoachFeedbackControls({
   function submit(rating: CoachRating, why: string) {
     setError(null);
     startTransition(async () => {
-      const res = await logCoachFeedback({
-        source,
-        rating,
-        suggestion,
-        headline,
-        reason: why,
-        context,
-      });
-      if (res.ok) {
-        const next = new Set(ratedKeys);
-        next.add(key);
-        setLocal({ mounted: true, ratedKeys: next });
-        writeRatedKeys(next);
-        setDone(rating);
-        setShowReason(false);
-      } else {
-        setError(res.error ?? "Couldn't save your feedback.");
+      try {
+        const res = await logCoachFeedback({
+          source,
+          rating,
+          suggestion,
+          headline,
+          reason: why,
+          context,
+        });
+        if (res.ok) {
+          const next = new Set(ratedKeys);
+          next.add(key);
+          setLocal({ mounted: true, ratedKeys: next });
+          writeRatedKeys(next);
+          setDone(rating);
+          setShowReason(false);
+        } else {
+          setError(res.error ?? "Couldn't save your feedback.");
+        }
+      } catch (err) {
+        console.error("logCoachFeedback failed", err);
+        setError(err instanceof Error ? err.message : "Couldn't save your feedback.");
       }
     });
   }

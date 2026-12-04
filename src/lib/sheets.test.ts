@@ -83,22 +83,6 @@ describe("getLogs", () => {
   });
 });
 
-describe("getLogsSince", () => {
-  it("filters to the requested UTC window", async () => {
-    const recent = "2026-12-01T12:00:00Z";
-    const old = "2000-01-01T12:00:00Z";
-    const recentRow = ["id1", recent, "2026-12-01", "Lunch", "x", 500, 30, 40, 20, 50, "", 5];
-    const oldRow = ["id2", old, "2000-01-01", "Snack", "y", 90, 0, 22, 0, 0, "", 0];
-    mockSheets.spreadsheets.values.get.mockResolvedValue({
-      data: { values: [recentRow, oldRow] },
-    });
-    const s = await load();
-    const logs = await s.getLogsSince(30);
-    expect(logs).toHaveLength(1);
-    expect(logs[0].timestamp).toBe(recent);
-  });
-});
-
 describe("getSavedFoods", () => {
   it("parses saved-food rows", async () => {
     mockSheets.spreadsheets.values.get.mockResolvedValue({

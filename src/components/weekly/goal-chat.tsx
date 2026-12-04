@@ -65,12 +65,17 @@ export function GoalChat({
     setApplied(false);
     setApplyError(null);
     startSend(async () => {
-      const res = await discussGoal({ messages: next });
-      if (res.ok) {
-        setChat((c) => [...c, { role: "assistant", text: res.reply ?? "" }]);
-        if (res.change?.has_change) setChange(res.change);
-      } else {
-        setError(res.error ?? "Couldn't reach the coach.");
+      try {
+        const res = await discussGoal({ messages: next });
+        if (res.ok) {
+          setChat((c) => [...c, { role: "assistant", text: res.reply ?? "" }]);
+          if (res.change?.has_change) setChange(res.change);
+        } else {
+          setError(res.error ?? "Couldn't reach the coach.");
+        }
+      } catch (err) {
+        console.error("discussGoal failed", err);
+        setError(err instanceof Error ? err.message : "Couldn't reach the coach.");
       }
     });
   }
@@ -79,17 +84,22 @@ export function GoalChat({
     if (!change || applying) return;
     setApplyError(null);
     startApply(async () => {
-      const res = await applyPlanChange(change);
-      if (res.ok) {
-        setApplied(true);
-        setChange(null);
-        setChat((c) => [
-          ...c,
-          { role: "assistant", text: "✅ Done — your plan is updated across the app." },
-        ]);
-        router.refresh();
-      } else {
-        setApplyError(res.error ?? "Couldn't apply the change.");
+      try {
+        const res = await applyPlanChange(change);
+        if (res.ok) {
+          setApplied(true);
+          setChange(null);
+          setChat((c) => [
+            ...c,
+            { role: "assistant", text: "✅ Done — your plan is updated across the app." },
+          ]);
+          router.refresh();
+        } else {
+          setApplyError(res.error ?? "Couldn't apply the change.");
+        }
+      } catch (err) {
+        console.error("applyPlanChange failed", err);
+        setApplyError(err instanceof Error ? err.message : "Couldn't apply the change.");
       }
     });
   }

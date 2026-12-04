@@ -12,8 +12,20 @@ export function DeleteButton({ id }: { id: string }) {
   function onDelete() {
     if (!confirm("Delete this meal?")) return;
     startTransition(async () => {
-      await removeLog(id);
-      router.refresh();
+      // Surface both a rejected action (network/500 — would otherwise strand the
+      // spinner) and an `ok: false` result, which used to refresh silently and
+      // leave the row sitting there as if nothing had happened.
+      try {
+        const res = await removeLog(id);
+        if (!res.ok) {
+          alert(res.error ?? "Couldn't delete the meal. Please try again.");
+          return;
+        }
+        router.refresh();
+      } catch (err) {
+        console.error("delete failed", err);
+        alert(err instanceof Error ? err.message : "Couldn't delete the meal.");
+      }
     });
   }
 

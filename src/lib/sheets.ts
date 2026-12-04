@@ -287,21 +287,6 @@ export async function getLogs(): Promise<MealLog[]> {
   return readLogRows();
 }
 
-/**
- * Reads meal logs whose UTC timestamp falls within the last `days` days. Reads
- * the same full range as `getLogs` and filters in JS — this narrows what is
- * serialized to the client without changing the (already cached) Sheets read.
- */
-export async function getLogsSince(days: number): Promise<MealLog[]> {
-  if (!isSheetsConfigured()) return [];
-  const since = Date.now() - days * 86400000;
-  const all = await readLogRows();
-  return all.filter((l) => {
-    const t = new Date(l.timestamp).getTime();
-    return Number.isFinite(t) && t >= since;
-  });
-}
-
 let logsTabReady = false;
 let logsGid: number | null = null;
 

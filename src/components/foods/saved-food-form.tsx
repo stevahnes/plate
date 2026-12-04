@@ -45,29 +45,34 @@ export function SavedFoodForm() {
     setSaved(false);
 
     startTransition(async () => {
-      const res = await createSavedFood({
-        name,
-        meal_type: mealType,
-        location,
-        serving_unit: servingUnit,
-        serving_size: Number(servingSize) || 0,
-        calories: Number(macros.calories) || 0,
-        protein_g: Number(macros.protein_g) || 0,
-        carbs_g: Number(macros.carbs_g) || 0,
-        fats_g: Number(macros.fats_g) || 0,
-        cholesterol_mg: Number(macros.cholesterol_mg) || 0,
-        fibre_g: Number(macros.fibre_g) || 0,
-      });
-      if (res.ok) {
-        setSaved(true);
-        setName("");
-        setLocation("");
-        setServingUnit("");
-        setServingSize("1");
-        setMacros(EMPTY_MACROS);
-        router.refresh();
-      } else {
-        setError(res.error ?? "Failed to save the food.");
+      try {
+        const res = await createSavedFood({
+          name,
+          meal_type: mealType,
+          location,
+          serving_unit: servingUnit,
+          serving_size: Number(servingSize) || 0,
+          calories: Number(macros.calories) || 0,
+          protein_g: Number(macros.protein_g) || 0,
+          carbs_g: Number(macros.carbs_g) || 0,
+          fats_g: Number(macros.fats_g) || 0,
+          cholesterol_mg: Number(macros.cholesterol_mg) || 0,
+          fibre_g: Number(macros.fibre_g) || 0,
+        });
+        if (res.ok) {
+          setSaved(true);
+          setName("");
+          setLocation("");
+          setServingUnit("");
+          setServingSize("1");
+          setMacros(EMPTY_MACROS);
+          router.refresh();
+        } else {
+          setError(res.error ?? "Failed to save the food.");
+        }
+      } catch (err) {
+        console.error("createSavedFood failed", err);
+        setError(err instanceof Error ? err.message : "Failed to save the food.");
       }
     });
   }

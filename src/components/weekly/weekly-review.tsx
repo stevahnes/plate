@@ -389,9 +389,14 @@ function ProposedGoals({
       MACROS.map((m) => [m.key, { min: proposed[m.key].min, max: proposed[m.key].max }]),
     ) as GoalsInput;
     startTransition(async () => {
-      const res = await saveGoals(payload);
-      if (res.ok) setApplied(true);
-      else setError(res.error ?? "Couldn't apply the targets.");
+      try {
+        const res = await saveGoals(payload);
+        if (res.ok) setApplied(true);
+        else setError(res.error ?? "Couldn't apply the targets.");
+      } catch (err) {
+        console.error("saveGoals failed", err);
+        setError(err instanceof Error ? err.message : "Couldn't apply the targets.");
+      }
     });
   }
 

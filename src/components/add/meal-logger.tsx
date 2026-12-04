@@ -18,6 +18,7 @@ import {
   X,
   Check,
   RotateCcw,
+  ArrowRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,6 +73,9 @@ export function MealLogger({
   const [pending, startTransition] = useTransition();
   // Captured the moment the page opens; user can override before saving.
   const [loggedAt, setLoggedAt] = useState(() => toDateTimeLocalValue(new Date()));
+  // A meal was just saved and the form was re-blanked for the next one. Drives
+  // the inline confirmation; cleared as soon as the user starts a new entry.
+  const [justSaved, setJustSaved] = useState(false);
   // Whether the user has explicitly chosen a meal type. Until they do, the meal
   // type auto-follows the logged time (Breakfast/Lunch/Dinner/Snack).
   const [mealTypeManual, setMealTypeManual] = useState(false);
@@ -103,6 +107,7 @@ export function MealLogger({
   async function handleFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
     setError(null);
+    setJustSaved(false);
     const remaining = MAX_IMAGES - images.length;
     if (remaining <= 0) {
       setError(`You can attach up to ${MAX_IMAGES} photos.`);
@@ -123,6 +128,7 @@ export function MealLogger({
 
   function analyze() {
     setError(null);
+    setJustSaved(false);
     if (images.length === 0 && !notes.trim()) {
       setError("Add at least one photo or a short description to analyze.");
       return;
@@ -160,6 +166,7 @@ export function MealLogger({
 
   function pickFood(food: SavedFood) {
     setError(null);
+    setJustSaved(false);
     setSelectedFood(food);
     setAmount(String(food.serving_size));
     setPhase("amount");
@@ -201,29 +208,34 @@ export function MealLogger({
     setChat((c) => [...c, { role: "user", text: message }]);
     setChallenge("");
     startRefine(async () => {
-      const res = await refineMealAnalysis({
-        current: {
-          meal_type: draft.meal_type,
-          description: draft.description,
-          food_name: draft.food_name,
-          calories: draft.calories,
-          protein_g: draft.protein_g,
-          carbs_g: draft.carbs_g,
-          fats_g: draft.fats_g,
-          cholesterol_mg: draft.cholesterol_mg,
-          fibre_g: draft.fibre_g,
-        },
-        message,
-        userNotes: notes,
-        base64Images: images.map((data) => ({ data })),
-        history: historySnapshot,
-      });
-      if (res.ok && res.data) {
-        const { reply, ...estimate } = res.data;
-        setDraft((d) => (d ? { ...d, ...estimate } : d));
-        setChat((c) => [...c, { role: "assistant", text: reply }]);
-      } else {
-        setError(res.error ?? "Couldn't refine the estimate.");
+      try {
+        const res = await refineMealAnalysis({
+          current: {
+            meal_type: draft.meal_type,
+            description: draft.description,
+            food_name: draft.food_name,
+            calories: draft.calories,
+            protein_g: draft.protein_g,
+            carbs_g: draft.carbs_g,
+            fats_g: draft.fats_g,
+            cholesterol_mg: draft.cholesterol_mg,
+            fibre_g: draft.fibre_g,
+          },
+          message,
+          userNotes: notes,
+          base64Images: images.map((data) => ({ data })),
+          history: historySnapshot,
+        });
+        if (res.ok && res.data) {
+          const { reply, ...estimate } = res.data;
+          setDraft((d) => (d ? { ...d, ...estimate } : d));
+          setChat((c) => [...c, { role: "assistant", text: reply }]);
+        } else {
+          setError(res.error ?? "Couldn't refine the estimate.");
+        }
+      } catch (err) {
+        console.error("refineMealAnalysis failed", err);
+        setError(err instanceof Error ? err.message : "Couldn't refine the estimate.");
       }
     });
   }
@@ -269,7 +281,9 @@ export function MealLogger({
         // Catalog bookkeeping is best-effort — it must never block the navigation
         // or resurface as a save failure (the meal itself already saved).
         if (selectedFood) {
-          void recordSavedFoodUsage(selectedFood.id);
+          // Swallows its own failures and returns void — awaiting just keeps it
+          // inside the transition rather than racing the re-render.
+          await recordSavedFoodUsage(selectedFood.id);
         } else if (saveAsFood && foodUnit.trim() && Number(foodQuantity) > 0) {
           const saved = await createSavedFood({
             name: foodName.trim() || draft.food_name.trim() || draft.description,
@@ -287,12 +301,12 @@ export function MealLogger({
           if (!saved.ok) console.error("createSavedFood failed", saved.error);
         }
 
-        // The meal is saved. Clear the form *before* navigating so that even if
-        // the client-side navigation is slow or a no-op, the user lands on a
-        // clean blank entry instead of the filled confirm screen — and can't
-        // accidentally double-save the same meal by tapping again.
+        // The meal is saved. Stay on /add with a freshly blanked form so the next
+        // item can be logged straight away — leaving is an explicit "Done". The
+        // reset also means a second tap can't re-save the same meal.
         reset();
-        router.push(returnTo);
+        setJustSaved(true);
+        // Picks up anything the save created server-side, e.g. a new frequent food.
         router.refresh();
       } catch (err) {
         console.error("save meal failed", err);
@@ -305,11 +319,22 @@ export function MealLogger({
     });
   }
 
+  /**
+   * Returns the form to a blank first entry. Note this clears the photos, notes,
+   * location and re-stamps the timestamp: `loggedAt` is only lazily initialised
+   * at mount, so without re-stamping, the next entry would silently inherit the
+   * previous one's time. Deliberately leaves `justSaved` alone — the caller
+   * decides whether this reset is a save or a "Start over".
+   */
   function reset() {
     setPhase("input");
     setMode("photo");
     setDraft(null);
     setError(null);
+    setImages([]);
+    setNotes("");
+    setLocation("");
+    setLoggedAt(toDateTimeLocalValue(new Date()));
     setChat([]);
     setChallenge("");
     setMealTypeManual(false);
@@ -320,6 +345,12 @@ export function MealLogger({
     setFoodName("");
     setFoodUnit("");
     setFoodQuantity("1");
+  }
+
+  /** Explicit exit — back to wherever "+" was tapped. */
+  function done() {
+    router.push(returnTo);
+    router.refresh();
   }
 
   // Keep the meal type in step with the logged time until the user picks one.
@@ -669,6 +700,15 @@ export function MealLogger({
             <RotateCcw className="size-4" />
             Start over
           </Button>
+          <Button
+            onClick={done}
+            variant="ghost"
+            size="lg"
+            disabled={pending || refining}
+          >
+            Done
+            <ArrowRight className="size-4" />
+          </Button>
         </div>
       </div>
     );
@@ -677,6 +717,19 @@ export function MealLogger({
   // input phase
   return (
     <div className="space-y-5">
+      {justSaved && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary/5 p-3">
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-primary">
+            <Check className="size-4" />
+            Saved! Log another below.
+          </span>
+          <Button onClick={done} variant="outline" size="sm">
+            Done
+            <ArrowRight className="size-4" />
+          </Button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted p-1">
         <button
           type="button"
@@ -837,7 +890,10 @@ export function MealLogger({
             <Textarea
               id="notes"
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                setJustSaved(false);
+              }}
               placeholder="e.g. Large bowl of chicken pho with extra herbs, no hoisin"
               rows={3}
             />
@@ -850,7 +906,10 @@ export function MealLogger({
               <Input
                 id="location-input"
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                onChange={(e) => {
+                  setLocation(e.target.value);
+                  setJustSaved(false);
+                }}
                 placeholder="Where are you eating?"
                 className="pl-9"
               />

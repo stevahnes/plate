@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@/app/actions/workouts", () => ({ logWorkout: vi.fn().mockResolvedValue({ ok: true }) }));
@@ -11,7 +11,9 @@ vi.mock("@/components/dashboard/log-workout", () => ({
 import { CoachWidget } from "./dashboard/coach-widget";
 import { WeeklyFocusWidget } from "./dashboard/weekly-focus-widget";
 import { PrioritiesPanel } from "./dashboard/priorities-panel";
-import { DEFAULT_GOALS, type WeeklyReview } from "@/lib/types";
+import { DEFAULT_GOALS, type MealLog, type WeeklyReview, type Workout } from "@/lib/types";
+import { toDateKey } from "@/lib/utils";
+import { getStageCoaching } from "@/app/actions/coach";
 
 const review: WeeklyReview = {
   id: "r1", week_start: "2026-11-30", generated_at: "", model: "gpt",
@@ -41,17 +43,137 @@ describe("WeeklyFocusWidget", () => {
   });
 });
 
+function mealLog(overrides: Partial<MealLog> = {}): MealLog {
+  return {
+    id: "l1",
+    timestamp: new Date().toISOString(),
+    date: toDateKey(),
+    meal_type: "Lunch",
+    description: "Chicken rice",
+    calories: 620,
+    protein_g: 35,
+    carbs_g: 70,
+    fats_g: 18,
+    cholesterol_mg: 80,
+    location: "Hawker",
+    fibre_g: 4,
+    ...overrides,
+  };
+}
+
 describe("PrioritiesPanel", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("renders with no meals logged today", () => {
     localStorage.setItem("home-panel-view", "today");
     render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
     expect(screen.getByText(/Nothing logged yet today/)).toBeTruthy();
   });
 
+  // R5 — the guard that was missing, and why the regression shipped green: the
+  // suite only ever asserted the empty state.
+  it("shows the day's progress when a meal is logged today", () => {
+    localStorage.setItem("home-panel-view", "today");
+    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} workouts={[]} />);
+
+    expect(screen.queryByText(/Nothing logged yet today/)).toBeNull();
+    expect(screen.getByText("Eaten")).toBeTruthy();
+    expect(screen.getByText("Protein")).toBeTruthy();
+  });
+
+  // R6 — a row whose `timestamp` won't parse still belongs to the day its
+  // `date` column names, exactly as on /log.
+  it("counts a log whose timestamp is unparseable but whose date is today", () => {
+    localStorage.setItem("home-panel-view", "today");
+    render(
+      <PrioritiesPanel
+        logs={[mealLog({ timestamp: "", date: toDateKey() })]}
+        goals={DEFAULT_GOALS}
+        workouts={[]}
+      />,
+    );
+
+    expect(screen.queryByText(/Nothing logged yet today/)).toBeNull();
+    expect(screen.getByText("Eaten")).toBeTruthy();
+  });
+
+  it("ignores a log from another day", () => {
+    localStorage.setItem("home-panel-view", "today");
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    render(
+      <PrioritiesPanel
+        logs={[mealLog({ timestamp: yesterday.toISOString(), date: toDateKey(yesterday) })]}
+        goals={DEFAULT_GOALS}
+        workouts={[]}
+      />,
+    );
+
+    expect(screen.getByText(/Nothing logged yet today/)).toBeTruthy();
+  });
+
+  // R7 — an empty `logs` after a failed read is not an empty day.
+  it("reports a failed read instead of claiming nothing was logged", () => {
+    localStorage.setItem("home-panel-view", "today");
+    render(
+      <PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} logsUnavailable />,
+    );
+
+    expect(screen.queryByText(/Nothing logged yet today/)).toBeNull();
+    expect(screen.getByText(/Couldn't load today's meals/)).toBeTruthy();
+  });
+
+  it("does not ask the coach for a nudge while the day is unknown", () => {
+    // A workout read can succeed while the logs read fails, which would
+    // otherwise hand the coach a real trigger alongside an empty day and have it
+    // coach on a meal picture that just didn't load.
+    localStorage.setItem("home-panel-view", "today");
+    const workout: Workout = {
+      id: "w1",
+      timestamp: new Date().toISOString(),
+      date: toDateKey(),
+      type: "Run",
+      note: "",
+    };
+
+    render(
+      <PrioritiesPanel
+        logs={[]}
+        goals={DEFAULT_GOALS}
+        workouts={[workout]}
+        logsUnavailable
+      />,
+    );
+
+    expect(getStageCoaching).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Coaching…/)).toBeNull();
+  });
+
+  it("does ask the coach once the day is known", () => {
+    localStorage.setItem("home-panel-view", "today");
+    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} workouts={[]} />);
+    expect(getStageCoaching).toHaveBeenCalled();
+  });
+
+  // G10 — Home now ships a 10-day window; the Mon–Sun pacing view has to still
+  // have everything it needs from it.
   it("renders the 'This week' pacing view", () => {
     localStorage.setItem("home-panel-view", "week");
     const { container } = render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
     expect(container.innerHTML.length).toBeGreaterThan(0);
+  });
+
+  it("pacing view counts this week's logs from the windowed list", () => {
+    localStorage.setItem("home-panel-view", "week");
+    const week = [0, 1, 2].map((n) => {
+      const d = new Date();
+      d.setDate(d.getDate() - n);
+      return mealLog({ id: `w${n}`, timestamp: d.toISOString(), date: toDateKey(d) });
+    });
+    render(<PrioritiesPanel logs={week} goals={DEFAULT_GOALS} workouts={[]} />);
+    expect(screen.getByText(/kcal (left|over) today|Logged so far today/)).toBeTruthy();
   });
 });
 
