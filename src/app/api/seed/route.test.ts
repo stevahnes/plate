@@ -33,4 +33,9 @@ describe("POST /api/seed", () => {
     expect(appendGoals).toHaveBeenCalled();
     expect(vi.mocked(appendLog).mock.calls.length).toBeGreaterThan(0);
   });
+
+  it("500s when the seed fails", async () => {
+    vi.mocked(ensureSheets).mockRejectedValueOnce(new Error("boom"));
+    expect((await POST()).status).toBe(500);
+  });
 });

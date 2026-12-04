@@ -28,15 +28,13 @@ export default defineConfig({
         "src/**/*.d.ts",
       ],
       reporter: ["text", "lcov", "html"],
-      // Line coverage is the 75% "coverage" gate (Codecov's default metric).
-      // Statements/functions/branches are scored at their current realistic
-      // floors — branch/function coverage across the UI needs far more
-      // state-driven interaction tests to move higher.
+      // Locked to the current coverage so regressions break CI. The ~1pt
+      // headroom below the measured figures keeps it from flaking.
       thresholds: {
-        lines: 75,
-        statements: 72,
-        functions: 66,
-        branches: 52,
+        lines: 98,
+        statements: 98,
+        functions: 97,
+        branches: 82,
       },
     },
   },

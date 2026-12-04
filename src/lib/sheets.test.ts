@@ -356,15 +356,377 @@ describe("upsertWeeklyReview / getWeeklyReview", () => {
     mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
     mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
     const s = await load();
-    const review = {
-      id: "r1", week_start: "2026-11-30", generated_at: "t", model: "m", headline: "h", snippets: [],
-      wins: [], watch_outs: [], note: "", body_markdown: "", focus_headline: "f", focus_detail: "d",
-      focus_metric: { type: "none" as const, target: 0, direction: "around" as const, unit: "", label: "" },
-      proposed_goals: null, goals_rationale: "", stats: null as never,
-    };
+    const review = makeReview("2026-11-30");
     await s.upsertWeeklyReview(review);
     expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledWith(
       expect.objectContaining({ range: "WeeklyReviews!A:N" }),
     );
+  });
+
+  it("updates an existing review in place instead of appending", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({
+      data: { sheets: [{ properties: { title: "WeeklyReviews", sheetId: 4 } }] },
+    });
+    mockSheets.spreadsheets.values.get
+      .mockResolvedValueOnce({ data: { values: [Array(14).fill("hdr")] } }) // ensureHeader read (row 1)
+      .mockResolvedValueOnce({ data: { values: [["old-id", "2026-11-30"]] } }); // A2:B read
+    mockSheets.spreadsheets.values.update.mockResolvedValue({ data: {} });
+    const s = await load();
+    await s.upsertWeeklyReview(makeReview("2026-11-30"));
+    expect(mockSheets.spreadsheets.values.update).toHaveBeenCalledWith(
+      expect.objectContaining({ range: "WeeklyReviews!A2:N2" }),
+    );
+    expect(mockSheets.spreadsheets.values.append).not.toHaveBeenCalled();
+  });
+
+  it("finds a review by week_start or returns null", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: { values: [reviewValues("2026-11-30", "r1")] },
+    });
+    const s = await load();
+    expect((await s.getWeeklyReview("2026-11-30"))?.id).toBe("r1");
+    expect(await s.getWeeklyReview("2026-12-07")).toBeNull();
+  });
+
+  it("sorts reviews newest week first", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: {
+        values: [reviewValues("2026-11-23", "r1"), reviewValues("2026-12-07", "r2")],
+      },
+    });
+    const s = await load();
+    const reviews = await s.getWeeklyReviews();
+    expect(reviews[0].week_start).toBe("2026-12-07");
+    expect(reviews[1].week_start).toBe("2026-11-23");
+  });
+
+  it("falls back when week-review JSON cells are non-strings or blank", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: {
+        values: [["rev1", "2026-11-30", "", "gpt", "h", "b", "f", "d", 123, "", "null", "", "null", "[]"]],
+      },
+    });
+    const s = await load();
+    const reviews = await s.getWeeklyReviews();
+    expect(reviews[0].snippets).toEqual([]);
+    expect(reviews[0].focus_metric).toMatchObject({ type: "none" });
+  });
+});
+
+describe("ensureSheets", () => {
+  it("creates every missing tab and header on a blank sheet", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({ data: { sheets: [] } });
+    mockSheets.spreadsheets.batchUpdate.mockResolvedValue({ data: {} });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.update.mockResolvedValue({ data: {} });
+
+    const s = await load();
+    await s.ensureSheets();
+
+    const requests = ["Logs", "Goals", "Usage", "SavedFoods", "WeeklyReviews", "Settings", "Workouts", "CoachFeedback"];
+    expect(mockSheets.spreadsheets.batchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestBody: {
+          requests: expect.arrayContaining(
+            requests.map((t) => expect.objectContaining({ addSheet: { properties: { title: t } } })),
+          ),
+        },
+      }),
+    );
+    // 7 header writes + 1 goals-schema header write.
+    expect(mockSheets.spreadsheets.values.update).toHaveBeenCalledTimes(8);
+  });
+
+  it("skips addSheet and rewrites nothing when all tabs exist", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({
+      data: {
+        sheets: [
+          "Logs", "Goals", "Usage", "SavedFoods", "WeeklyReviews", "Settings", "Workouts", "CoachFeedback",
+        ].map((title) => ({ properties: { title } })),
+      },
+    });
+    const fullHeader = Array(30).fill("x");
+    fullHeader[4] = "fibre_g_min";
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [fullHeader] } });
+    mockSheets.spreadsheets.values.update.mockResolvedValue({ data: {} });
+
+    const s = await load();
+    await s.ensureSheets();
+
+    expect(mockSheets.spreadsheets.batchUpdate).not.toHaveBeenCalled();
+    expect(mockSheets.spreadsheets.values.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("reader error handling", () => {
+  it("re-throws non-missing-range errors from every reader", async () => {
+    mockSheets.spreadsheets.values.get.mockRejectedValue(new Error("boom"));
+    const s = await load();
+    await expect(s.getLogs()).rejects.toThrow("boom");
+    await expect(s.getWorkouts()).rejects.toThrow("boom");
+    await expect(s.getSavedFoods()).rejects.toThrow("boom");
+    await expect(s.getWeeklyReviews()).rejects.toThrow("boom");
+    await expect(s.getSettings()).rejects.toThrow("boom");
+  });
+
+  it("treats a missing SavedFoods tab as empty", async () => {
+    mockSheets.spreadsheets.values.get.mockRejectedValue(missingRange);
+    const s = await load();
+    await expect(s.getSavedFoods()).resolves.toEqual([]);
+  });
+});
+
+describe("unconfigured fast paths", () => {
+  it("short-circuits readers and writes when Sheets is not configured", async () => {
+    delete process.env.GOOGLE_PRIVATE_KEY;
+    const s = await load();
+
+    expect(s.isSheetsConfigured()).toBe(false);
+    expect(await s.getLogs()).toEqual([]);
+    expect(await s.getWorkouts()).toEqual([]);
+    expect(await s.getSavedFoods()).toEqual([]);
+    expect((await s.getActiveGoals()).protein_g.min).toBe(140); // DEFAULT_GOALS
+    expect(await s.getWeeklyReviews()).toEqual([]);
+    expect(await s.getSettings()).toEqual({ activeFocus: null });
+
+    await s.appendUsage({
+      timestamp: "t", date: "d", action: "coach", model: "m", reasoning_effort: "low",
+      images: 0, input_tokens: 1, cached_input_tokens: 0, output_tokens: 1, reasoning_tokens: 0,
+      total_tokens: 2, cost_usd: 0,
+    });
+    expect(mockSheets.spreadsheets.values.append).not.toHaveBeenCalled();
+  });
+});
+
+describe("cached tabs and create-on-first-write", () => {
+  it("reuses the cached Logs tab across calls", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({
+      data: { sheets: [{ properties: { title: "Logs", sheetId: 1 } }] },
+    });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
+    const s = await load();
+    await s.appendLog(logRow() as unknown as never);
+    await s.appendLog(logRow() as unknown as never);
+    expect(mockSheets.spreadsheets.get).toHaveBeenCalledTimes(1); // metadata read once
+    expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates the Workouts tab when missing, then caches it", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({ data: { sheets: [] } });
+    mockSheets.spreadsheets.batchUpdate.mockResolvedValue({ data: { replies: [{ addSheet: { properties: { sheetId: 2 } } }] } });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
+    const s = await load();
+    const workout = { id: "w1", timestamp: "t", date: "d", type: "Run", note: "" } as const;
+    await s.appendWorkout(workout);
+    await s.appendWorkout(workout);
+    expect(mockSheets.spreadsheets.batchUpdate).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.get).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates the CoachFeedback tab when missing, then caches it", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({ data: { sheets: [] } });
+    mockSheets.spreadsheets.batchUpdate.mockResolvedValue({ data: {} });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
+    const s = await load();
+    const fb = { id: "f1", timestamp: "t", date: "d", source: "coach", model: "m", rating: "up", reason: "", headline: "h", suggestion: "s", context: "c" } as const;
+    await s.appendCoachFeedback(fb);
+    await s.appendCoachFeedback(fb);
+    expect(mockSheets.spreadsheets.batchUpdate).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.get).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates the SavedFoods tab when missing and derives its sheetId", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({ data: { sheets: [] } });
+    mockSheets.spreadsheets.batchUpdate.mockResolvedValue({ data: { replies: [{ addSheet: { properties: { sheetId: 3 } } }] } });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
+    const s = await load();
+    const food = { id: "f1", name: "Rice", meal_type: "Lunch", location: "", serving_unit: "g", serving_size: 100, calories: 130, protein_g: 2, carbs_g: 28, fats_g: 0, cholesterol_mg: 0, fibre_g: 1, usage_count: 0, last_used_at: "", created_at: "" } as const;
+    await s.appendSavedFood(food);
+    await s.appendSavedFood(food);
+    expect(mockSheets.spreadsheets.batchUpdate).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.get).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates the Usage tab when missing, then caches it", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({ data: { sheets: [] } });
+    mockSheets.spreadsheets.batchUpdate.mockResolvedValue({ data: {} });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
+    const s = await load();
+    const usage = { timestamp: "t", date: "d", action: "coach", model: "m", reasoning_effort: "low", images: 0, input_tokens: 1, cached_input_tokens: 0, output_tokens: 1, reasoning_tokens: 0, total_tokens: 2, cost_usd: 0 } as const;
+    await s.appendUsage(usage);
+    await s.appendUsage(usage);
+    expect(mockSheets.spreadsheets.batchUpdate).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.get).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates the WeeklyReviews tab when missing, then caches it", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({ data: { sheets: [] } });
+    mockSheets.spreadsheets.batchUpdate.mockResolvedValue({ data: {} });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
+    const s = await load();
+    await s.upsertWeeklyReview(makeReview("2026-11-30"));
+    await s.upsertWeeklyReview(makeReview("2026-12-07"));
+    expect(mockSheets.spreadsheets.batchUpdate).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.get).toHaveBeenCalledTimes(1);
+    expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates the Settings tab when missing", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({ data: { sheets: [] } });
+    mockSheets.spreadsheets.batchUpdate.mockResolvedValue({ data: { replies: [{ addSheet: { properties: { sheetId: 5 } } }] } });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.update.mockResolvedValue({ data: {} });
+    const s = await load();
+    await s.saveSettings({ activeFocus: null });
+    expect(mockSheets.spreadsheets.batchUpdate).toHaveBeenCalled();
+  });
+});
+
+describe("delete guards", () => {
+  it("deleteLog returns false when the Logs tab has no sheetId", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({
+      data: { sheets: [{ properties: { title: "Logs" } }] },
+    });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [["id1"]] } });
+    const s = await load();
+    expect(await s.deleteLog("id1")).toBe(false);
+    expect(mockSheets.spreadsheets.batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it("deleteSavedFood returns false when the food is not found", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({
+      data: { sheets: [{ properties: { title: "SavedFoods", sheetId: 3 } }] },
+    });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [["other"]] } });
+    const s = await load();
+    expect(await s.deleteSavedFood("f1")).toBe(false);
+  });
+
+  it("deleteSavedFood returns false when the SavedFoods tab has no sheetId", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({
+      data: { sheets: [{ properties: { title: "SavedFoods" } }] },
+    });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [["f1"]] } });
+    const s = await load();
+    expect(await s.deleteSavedFood("f1")).toBe(false);
+    expect(mockSheets.spreadsheets.batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it("touchSavedFoodUsage no-ops when the food is missing", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [["other"]] } });
+    const s = await load();
+    await s.touchSavedFoodUsage("f1");
+    expect(mockSheets.spreadsheets.values.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("goals schema", () => {
+  it("treats a missing/zero legacy target as no-goal", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: {
+        values: [
+          ["timestamp", "target_calories", "target_protein_g", "target_carbs_g", "target_fats_g", "target_cholesterol_mg", "target_fibre_g"],
+          ["2026-01-01", 2000, 150, 250, 70, 300, ""],
+        ],
+      },
+    });
+    const s = await load();
+    const goals = await s.getActiveGoals();
+    expect(goals.fibre_g).toEqual({ min: 0, max: 0 });
+    expect(goals.protein_g.min).toBe(150); // positive floor still maps
+  });
+
+  it("writes the canonical header when the Goals tab is empty", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.update.mockResolvedValue({ data: {} });
+    mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
+    const s = await load();
+    await s.appendGoals(goals("2026-12-03"));
+    expect(mockSheets.spreadsheets.values.update).toHaveBeenCalled();
+    expect(mockSheets.spreadsheets.values.append).toHaveBeenCalled();
+  });
+
+  it("migrates legacy rows into the floor/ceiling schema on append", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: {
+        values: [
+          ["timestamp", "target_calories", "target_protein_g", "target_carbs_g", "target_fats_g", "target_cholesterol_mg", "target_fibre_g"],
+          ["2026-01-01", 2000, 150, 250, 70, 300, 30],
+        ],
+      },
+    });
+    mockSheets.spreadsheets.values.update.mockResolvedValue({ data: {} });
+    mockSheets.spreadsheets.values.append.mockResolvedValue({ data: {} });
+    const s = await load();
+    await s.appendGoals(goals("2026-12-03"));
+    expect(mockSheets.spreadsheets.values.update).toHaveBeenCalled();
+  });
+
+  it("falls back to defaults when the header exists but has no data rows", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: {
+        values: [
+          ["timestamp", "calories_min", "calories_max", "protein_g_min", "protein_g_max", "carbs_g_min", "carbs_g_max", "fats_g_min", "fats_g_max", "cholesterol_mg_min", "cholesterol_mg_max", "fibre_g_min", "fibre_g_max"],
+        ],
+      },
+    });
+    const s = await load();
+    const goals = await s.getActiveGoals();
+    expect(goals.protein_g.min).toBe(140); // DEFAULT_GOALS
+  });
+});
+
+// --- local helpers --------------------------------------------------------
+
+function makeReview(week_start: string) {
+  return {
+    id: `r-${week_start}`, week_start, generated_at: "t", model: "m", headline: "h", snippets: [],
+    wins: [], watch_outs: [], note: "", body_markdown: "", focus_headline: "f", focus_detail: "d",
+    focus_metric: { type: "none" as const, target: 0, direction: "around" as const, unit: "", label: "" },
+    proposed_goals: null, goals_rationale: "", stats: null as never,
+  };
+}
+
+function reviewValues(week_start: string, id: string): (string | number)[] {
+  return [id, week_start, "g", "gpt", "h", "b", "f", "d", "[]", "{}", "null", "", "null", "[]"];
+}
+
+function goals(timestamp: string) {
+  return {
+    timestamp, calories: { min: 1800, max: 2200 }, protein_g: { min: 140, max: 0 },
+    carbs_g: { min: 0, max: 250 }, fats_g: { min: 0, max: 70 },
+    cholesterol_mg: { min: 0, max: 300 }, fibre_g: { min: 30, max: 0 },
+  };
+}
+
+describe("unconfigured write", () => {
+  it("throws when an unguarded writer runs without Sheets config", async () => {
+    delete process.env.GOOGLE_PRIVATE_KEY;
+    const s = await load();
+    await expect(s.deleteLog("id1")).rejects.toThrow(/not configured/);
+  });
+});
+
+describe("settings cache", () => {
+  it("reuses the cached Settings tab across saves", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({
+      data: { sheets: [{ properties: { title: "Settings", sheetId: 5 } }] },
+    });
+    mockSheets.spreadsheets.values.get.mockResolvedValue({ data: { values: [] } });
+    mockSheets.spreadsheets.values.update.mockResolvedValue({ data: {} });
+    const s = await load();
+    await s.saveSettings({ activeFocus: null });
+    await s.saveSettings({ activeFocus: null });
+    expect(mockSheets.spreadsheets.get).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("@/app/actions/workouts", () => ({ logWorkout: vi.fn().mockResolvedValue({ ok: true }) }));
 vi.mock("@/app/actions/coach", () => ({ getStageCoaching: vi.fn().mockResolvedValue({ ok: false, error: "x" }) }));
@@ -10,7 +10,7 @@ vi.mock("@/components/dashboard/log-workout", () => ({
 
 import { CoachWidget } from "./dashboard/coach-widget";
 import { WeeklyFocusWidget } from "./dashboard/weekly-focus-widget";
-import { PrioritiesPanel } from "./dashboard/priorities-panel";
+import { PrioritiesPanel, PrioritiesSkeleton } from "./dashboard/priorities-panel";
 import { DEFAULT_GOALS, type MealLog, type WeeklyReview, type Workout } from "@/lib/types";
 import { toDateKey } from "@/lib/utils";
 import { getStageCoaching } from "@/app/actions/coach";
@@ -175,6 +175,74 @@ describe("PrioritiesPanel", () => {
     render(<PrioritiesPanel logs={week} goals={DEFAULT_GOALS} workouts={[]} />);
     expect(screen.getByText(/kcal (left|over) today|Logged so far today/)).toBeTruthy();
   });
+
+  it("defaults to the week view late in the day", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 4, 22, 0, 0) });
+    try {
+      render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
+      expect(screen.getByText("Open log")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("switches to the week view and remembers it", () => {
+    localStorage.setItem("home-panel-view", "today");
+    render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "This week" }));
+    expect(localStorage.getItem("home-panel-view")).toBe("week");
+    expect(screen.getByText("Open log")).toBeTruthy();
+  });
+
+  it("coaches on the latest meal", () => {
+    localStorage.setItem("home-panel-view", "today");
+    const now = Date.now();
+    const earlier = mealLog({ id: "a", timestamp: new Date(now - 2 * 3600e3).toISOString() });
+    const later = mealLog({ id: "b", timestamp: new Date(now).toISOString() });
+    render(<PrioritiesPanel logs={[later, earlier]} goals={DEFAULT_GOALS} workouts={[]} />);
+    expect(getStageCoaching).toHaveBeenCalledWith(
+      expect.objectContaining({ trigger: expect.objectContaining({ eventIso: later.timestamp }) }),
+    );
+  });
+
+  it("coaches on the latest workout", () => {
+    localStorage.setItem("home-panel-view", "today");
+    const now = Date.now();
+    const w1: Workout = { id: "w1", timestamp: new Date(now - 2 * 3600e3).toISOString(), date: toDateKey(), type: "Run", note: "" };
+    const w2: Workout = { id: "w2", timestamp: new Date(now).toISOString(), date: toDateKey(), type: "Yoga", note: "" };
+    render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[w2, w1]} />);
+    expect(getStageCoaching).toHaveBeenCalledWith(
+      expect.objectContaining({ trigger: expect.objectContaining({ kind: "workout", workoutType: "Yoga" }) }),
+    );
+  });
+
+  it("degrades when the nudge fetch fails", async () => {
+    localStorage.setItem("home-panel-view", "today");
+    vi.mocked(getStageCoaching).mockRejectedValueOnce(new Error("boom"));
+    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} workouts={[]} />);
+    await waitFor(() => expect(screen.queryByText(/Coaching…/)).toBeNull());
+  });
+
+  it("shows 'Logged so far today' without a calorie ceiling", () => {
+    localStorage.setItem("home-panel-view", "week");
+    const goals = { ...DEFAULT_GOALS, calories: { min: 0, max: 0 } };
+    render(<PrioritiesPanel logs={[mealLog()]} goals={goals} workouts={[]} />);
+    expect(screen.getByText(/Logged so far today/)).toBeTruthy();
+  });
+
+  it("shows over-ceiling today in the week view", () => {
+    localStorage.setItem("home-panel-view", "week");
+    const goals = { ...DEFAULT_GOALS, calories: { min: 0, max: 200 } };
+    render(<PrioritiesPanel logs={[mealLog({ calories: 620 })]} goals={goals} workouts={[]} />);
+    expect(screen.getByText(/kcal over today/)).toBeTruthy();
+  });
+});
+
+describe("PrioritiesSkeleton", () => {
+  it("renders a skeleton", () => {
+    const { container } = render(<PrioritiesSkeleton />);
+    expect(container.innerHTML.length).toBeGreaterThan(0);
+  });
 });
 
 describe("CoachWidget interaction", () => {
@@ -183,6 +251,42 @@ describe("CoachWidget interaction", () => {
     render(<CoachWidget />);
     fireEvent.click(screen.getByText(/feeling peckish/i));
     expect(await screen.findByText("Grab protein")).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the server error message", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({ error: "nope" }) })));
+    render(<CoachWidget />);
+    fireEvent.click(screen.getByText(/feeling peckish/i));
+    expect(await screen.findByText("nope")).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows a network error when fetch rejects", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("net"); }));
+    render(<CoachWidget />);
+    fireEvent.click(screen.getByText(/feeling peckish/i));
+    expect(await screen.findByText(/Network error/)).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks via the Enter key and the button, ignoring an empty prompt", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ headline: "H", advice: "A", remaining: { calories: 0, protein_g: 0 }, timeOfDay: "morning" }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CoachWidget />);
+    const input = screen.getByPlaceholderText(/peckish/);
+
+    // Empty Enter is a no-op (the ask guard).
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "what next" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(input, { target: { value: "again" } });
+    fireEvent.click(screen.getByLabelText("Ask the coach"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     vi.unstubAllGlobals();
   });
 });

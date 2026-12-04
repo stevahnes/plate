@@ -100,3 +100,19 @@ describe("verifyToken", () => {
     expect(await verifyToken("", EDIT, "edit")).toBe(false);
   });
 });
+
+describe("appAuthSecret precedence", () => {
+  it("derives tokens under secret / passcode / neither", async () => {
+    process.env.APP_AUTH_SECRET = "s1";
+    process.env.APP_PASSCODE = "p1";
+    expect(await passcodeToken("x1", "edit")).toMatch(/^[0-9a-f]{64}$/);
+
+    delete process.env.APP_AUTH_SECRET;
+    expect(await passcodeToken("x2", "edit")).toMatch(/^[0-9a-f]{64}$/);
+
+    // With neither secret nor passcode, the `?? ""` fallback yields an empty
+    // key, which WebCrypto rejects — so token derivation rejects.
+    delete process.env.APP_PASSCODE;
+    await expect(passcodeToken("x3", "edit")).rejects.toThrow();
+  });
+});

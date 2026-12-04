@@ -67,4 +67,9 @@ describe("primaryBound", () => {
     expect(primaryBound({ min: 140, max: 500 }, "floor")).toBe(140);
     expect(primaryBound({ min: 140, max: 500 }, "ceiling")).toBe(500);
   });
+
+  it("falls back to the opposite bound when the preferred one is zero", () => {
+    expect(primaryBound({ min: 0, max: 500 }, "floor")).toBe(500);
+    expect(primaryBound({ min: 140, max: 0 }, "ceiling")).toBe(140);
+  });
 });

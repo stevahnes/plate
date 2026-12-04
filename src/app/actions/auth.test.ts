@@ -43,6 +43,14 @@ describe("unlock", () => {
     expect(store.set).toHaveBeenCalled();
     expect(redirect).toHaveBeenCalledWith("/log");
   });
+
+  it("unlocks with a view passcode", async () => {
+    process.env.APP_PASSCODE = "edit-pw";
+    process.env.APP_VIEW_PASSCODE = "view-pw";
+    await unlock({}, form({ passcode: "view-pw", from: "/" }));
+    expect(passcodeToken).toHaveBeenCalledWith("view-pw", "view");
+    expect(redirect).toHaveBeenCalledWith("/");
+  });
 });
 
 describe("lock", () => {
@@ -56,5 +64,12 @@ describe("lock", () => {
 describe("getRole", () => {
   it("returns null when no passcode is configured", async () => {
     expect(await getRole()).toBeNull();
+  });
+
+  it("reads the session role from the cookie when locked", async () => {
+    process.env.APP_PASSCODE = "pw";
+    const role = await getRole();
+    expect(role).toBe("edit"); // mocked getSessionRole returns "edit"
+    expect(store.get).toHaveBeenCalledWith("pt_auth");
   });
 });

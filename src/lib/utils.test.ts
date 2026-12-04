@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clamp,
   cn,
@@ -122,5 +122,35 @@ describe("mealTypeForHour", () => {
     [22, "Snack"],
   ])("hour %i -> %s", (hour, expected) => {
     expect(mealTypeForHour(hour as number)).toBe(expected);
+  });
+});
+
+describe("hourInZone / dateKeyInZone defensive fallbacks", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("normalizes the ICU hour '24' to 0", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts").mockReturnValue([
+      { type: "hour", value: "24" },
+    ]);
+    expect(hourInZone(new Date(), "UTC")).toBe(0);
+  });
+
+  it("returns 0 for a missing hour part", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts").mockReturnValue([]);
+    expect(hourInZone(new Date(), "UTC")).toBe(0);
+  });
+
+  it("returns 0 for a non-numeric hour", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts").mockReturnValue([
+      { type: "hour", value: "x" },
+    ]);
+    expect(hourInZone(new Date(), "UTC")).toBe(0);
+  });
+
+  it("falls back to empty parts in dateKeyInZone", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts").mockReturnValue([]);
+    expect(dateKeyInZone(new Date(), "UTC")).toBe("--");
   });
 });

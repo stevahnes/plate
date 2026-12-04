@@ -61,4 +61,19 @@ describe("fileToResizedDataUrl", () => {
     expect(toDataURL).toHaveBeenCalledWith("image/jpeg", 0.88);
     expect(url).toBe(toDataUrl);
   });
+
+  it("rejects when reading the file fails", async () => {
+    class FailingFileReader {
+      result: string | null = null;
+      error: Error | null = new Error("read failed");
+      onload: (() => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      readAsDataURL() {
+        queueMicrotask(() => this.onerror?.(this.error));
+      }
+    }
+    vi.stubGlobal("FileReader", FailingFileReader);
+
+    await expect(fileToResizedDataUrl({} as File)).rejects.toThrow("read failed");
+  });
 });

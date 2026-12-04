@@ -76,6 +76,27 @@ describe("configured success paths", () => {
     expect(res).toHaveProperty("activeFocus");
     expect(res).toHaveProperty("workouts");
   });
+
+  it("loadWeekly combines goals and reviews", async () => {
+    vi.mocked(isSheetsConfigured).mockReturnValue(true);
+    vi.mocked(cachedGoals).mockResolvedValue({ protein_g: { min: 140, max: 0 } } as never);
+    vi.mocked(cachedWeeklyReviews).mockResolvedValue([
+      { id: "r1", week_start: "2026-11-30" },
+    ] as never);
+    const res = await loadWeekly();
+    expect(res.configured).toBe(true);
+    expect(res.reviews).toHaveLength(1);
+    expect(res.error).toBeNull();
+  });
+
+  it("loadSettings returns the active focus", async () => {
+    vi.mocked(isSheetsConfigured).mockReturnValue(true);
+    vi.mocked(cachedSettings).mockResolvedValue({
+      activeFocus: { type: "none", target: 0, direction: "around", unit: "", label: "" },
+    } as never);
+    const res = await loadSettings();
+    expect(res.activeFocus?.type).toBe("none");
+  });
 });
 
 describe("error paths", () => {

@@ -9,7 +9,9 @@ vi.mock("@/lib/auth", () => ({ AUTH_COOKIE: "pt_auth", getSessionRole: vi.fn(asy
 vi.mock("@/lib/queries", () => ({ SHEETS_TAGS: { savedFoods: "sheets:saved-foods" } }));
 
 import { createSavedFood, recordSavedFoodUsage, removeSavedFood } from "./saved-foods";
-import { appendSavedFood, touchSavedFoodUsage } from "@/lib/sheets";
+import { appendSavedFood, deleteSavedFood, touchSavedFoodUsage } from "@/lib/sheets";
+import { getSessionRole } from "@/lib/auth";
+import { updateTag } from "next/cache";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -42,11 +44,35 @@ describe("createSavedFood", () => {
     expect(res.ok).toBe(true);
     expect(appendSavedFood).toHaveBeenCalledWith(expect.objectContaining({ name: "Rice" }));
   });
+
+  it("passes the edit gate when locked with the edit role", async () => {
+    process.env.APP_PASSCODE = "pw";
+    expect((await createSavedFood(valid)).ok).toBe(true);
+  });
+
+  it("rejects view-only sessions when locked", async () => {
+    process.env.APP_PASSCODE = "pw";
+    vi.mocked(getSessionRole).mockResolvedValueOnce("view");
+    const res = await createSavedFood(valid);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("Edit access");
+  });
+
+  it("returns an error when appending fails", async () => {
+    vi.mocked(appendSavedFood).mockRejectedValueOnce(new Error("boom"));
+    expect((await createSavedFood(valid)).ok).toBe(false);
+  });
 });
 
 describe("removeSavedFood", () => {
   it("deletes by id", async () => {
     expect((await removeSavedFood("f1")).ok).toBe(true);
+  });
+
+  it("returns an error when deleting fails", async () => {
+    vi.mocked(deleteSavedFood).mockRejectedValueOnce(new Error("boom"));
+    const res = await removeSavedFood("f1");
+    expect(res.ok).toBe(false);
   });
 });
 
@@ -54,5 +80,10 @@ describe("recordSavedFoodUsage", () => {
   it("swallows persistence errors", async () => {
     vi.mocked(touchSavedFoodUsage).mockRejectedValueOnce(new Error("boom"));
     await expect(recordSavedFoodUsage("f1")).resolves.toBeUndefined();
+  });
+
+  it("busts the cache on a successful usage bump", async () => {
+    await recordSavedFoodUsage("f1");
+    expect(updateTag).toHaveBeenCalledWith("sheets:saved-foods");
   });
 });

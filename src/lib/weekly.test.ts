@@ -135,4 +135,28 @@ describe("evaluateFocusMetric", () => {
     const bad = evaluateFocusMetric(metric, [makeLog("2026-11-30T12:00:00Z", { calories: 1600 })], "UTC");
     expect(bad?.status).toBe("bad");
   });
+
+  it("averages carbs / fat / cholesterol / fibre per logged day", () => {
+    const logs = [
+      makeLog("2026-11-30T12:00:00Z", { carbs_g: 100, fats_g: 20, cholesterol_mg: 30, fibre_g: 10 }),
+      makeLog("2026-12-01T12:00:00Z", { carbs_g: 200, fats_g: 60, cholesterol_mg: 50, fibre_g: 30 }),
+    ];
+    const metric = (type: WeeklyFocusMetric["type"]) => ({
+      type, target: 1, direction: "around" as const, unit: "g", label: "x",
+    });
+    expect(evaluateFocusMetric(metric("carbs_daily_avg"), logs, "UTC")?.current).toBe(150);
+    expect(evaluateFocusMetric(metric("fat_daily_avg"), logs, "UTC")?.current).toBe(40);
+    expect(evaluateFocusMetric(metric("cholesterol_daily_avg"), logs, "UTC")?.current).toBe(40);
+    expect(evaluateFocusMetric(metric("fibre_daily_avg"), logs, "UTC")?.current).toBe(20);
+  });
+
+  it("scores an at_most metric with warn and bad thresholds", () => {
+    const metric: WeeklyFocusMetric = {
+      type: "calorie_weekly_avg", target: 2000, direction: "at_most", unit: "kcal", label: "Weekly avg",
+    };
+    const at = (calories: number) => [makeLog("2026-11-30T12:00:00Z", { calories })];
+    expect(evaluateFocusMetric(metric, at(1900), "UTC")?.status).toBe("good");
+    expect(evaluateFocusMetric(metric, at(2100), "UTC")?.status).toBe("warn");
+    expect(evaluateFocusMetric(metric, at(2500), "UTC")?.status).toBe("bad");
+  });
 });

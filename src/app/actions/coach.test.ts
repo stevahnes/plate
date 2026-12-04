@@ -58,4 +58,11 @@ describe("getStageCoaching", () => {
     expect(res.ok).toBe(true);
     expect(res.advice).toBe("Add chicken.");
   });
+
+  it("returns an error when generation fails", async () => {
+    vi.mocked(generateObject).mockRejectedValueOnce(new Error("model down"));
+    const res = await getStageCoaching(args);
+    expect(res.ok).toBe(false);
+    expect(res.error).toBe("model down");
+  });
 });

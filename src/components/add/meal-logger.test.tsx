@@ -15,8 +15,9 @@ vi.mock("@/app/actions/saved-foods", () => ({
 
 import { useRouter } from "next/navigation";
 import { MealLogger } from "./meal-logger";
-import { analyzeMealImage, saveLog } from "@/app/actions/meals";
-import { recordSavedFoodUsage } from "@/app/actions/saved-foods";
+import { analyzeMealImage, refineMealAnalysis, saveLog, type AnalyzeResult } from "@/app/actions/meals";
+import { createSavedFood, recordSavedFoodUsage } from "@/app/actions/saved-foods";
+import { fileToResizedDataUrl } from "@/lib/image";
 import type { SavedFood } from "@/lib/types";
 import { toDateTimeLocalValue } from "@/lib/utils";
 
@@ -249,5 +250,287 @@ describe("MealLogger after a failed save", () => {
 
     expect(await screen.findByText(/network down/, undefined, SETTLE)).toBeTruthy();
     expect(screen.queryByText(/Saved! Log another below\./)).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Confirm-phase flows. Recovered from b73d0ec, which a force-push      */
+/* dropped from main; rebased onto `reachConfirm` so these wait for the  */
+/* confirm screen's buttons to be enabled before clicking them.          */
+/* ------------------------------------------------------------------ */
+
+describe("MealLogger confirm-phase flows", () => {
+  it("challenges the AI and updates the estimate", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm("salad");
+
+    vi.mocked(refineMealAnalysis).mockResolvedValueOnce({
+      ok: true,
+      data: { ...analysis, reply: "You're right — lowered it.", calories: 400 },
+    } as never);
+    fireEvent.change(screen.getByPlaceholderText(/was a small portion/), {
+      target: { value: "seems high" },
+    });
+    fireEvent.click(screen.getByLabelText("Send to the AI"));
+
+    expect(await screen.findByText(/lowered it/, undefined, SETTLE)).toBeTruthy();
+  });
+
+  it("saves as a frequent food via createSavedFood", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm("salad");
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText(/Unit/), { target: { value: "portion" } });
+    fireEvent.click(screen.getByText("Save meal"));
+
+    await waitFor(() => expect(saveLog).toHaveBeenCalled(), SETTLE);
+    await waitFor(
+      () =>
+        expect(createSavedFood).toHaveBeenCalledWith(
+          expect.objectContaining({ serving_unit: "portion" }),
+        ),
+      SETTLE,
+    );
+  });
+
+  it("attaches and then removes a photo", async () => {
+    const { container } = render(<MealLogger aiEnabled={false} savedFoods={[]} returnTo="/log" />);
+    const upload = container.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+    fireEvent.change(upload, {
+      target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] },
+    });
+
+    const removeBtn = await screen.findByLabelText("Remove photo 1", undefined, SETTLE);
+    fireEvent.click(removeBtn);
+
+    expect(screen.queryByLabelText("Remove photo 1")).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Additional input / confirm phase edge cases.                        */
+/* ------------------------------------------------------------------ */
+
+describe("MealLogger frequent-food search and amount", () => {
+  const banana: SavedFood = { ...food, id: "f2", name: "Banana", usage_count: 5 };
+
+  it("sorts and filters the frequent-food list", () => {
+    const { container } = render(
+      <MealLogger aiEnabled={false} savedFoods={[food, banana]} returnTo="/log" />,
+    );
+    fireEvent.click(screen.getByText("Frequent"));
+
+    // Sorted by usage_count desc → Banana before Rice.
+    expect(container.textContent!.indexOf("Banana")).toBeLessThan(container.textContent!.indexOf("Rice"));
+
+    fireEvent.change(screen.getByPlaceholderText("Search saved foods"), {
+      target: { value: "ric" },
+    });
+    expect(screen.getByText("Rice")).toBeTruthy();
+    expect(screen.queryByText("Banana")).toBeNull();
+  });
+
+  it("returns to the picker from the amount screen", async () => {
+    render(<MealLogger aiEnabled={false} savedFoods={[food]} returnTo="/log" />);
+    fireEvent.click(screen.getByText("Frequent"));
+    fireEvent.click(screen.getByText("Rice"));
+    expect(await screen.findByText(/Amount \(g\)/)).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Back"));
+    expect(screen.getByPlaceholderText("Search saved foods")).toBeTruthy();
+  });
+
+  it("rejects a non-positive amount", async () => {
+    render(<MealLogger aiEnabled={false} savedFoods={[food]} returnTo="/log" />);
+    fireEvent.click(screen.getByText("Frequent"));
+    fireEvent.click(screen.getByText("Rice"));
+    await screen.findByText(/Amount \(g\)/);
+
+    fireEvent.change(screen.getByLabelText("Amount (g)"), { target: { value: "0" } });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(screen.getByText(/Enter an amount greater than 0/)).toBeTruthy();
+  });
+});
+
+describe("MealLogger photo handling", () => {
+  it("ignores an empty file selection", () => {
+    const { container } = render(<MealLogger aiEnabled={false} savedFoods={[]} returnTo="/log" />);
+    const upload = container.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+    fireEvent.change(upload, { target: { files: [] } });
+    expect(screen.queryByAltText(/Meal/)).toBeNull();
+  });
+
+  it("caps uploads at five photos", async () => {
+    const { container } = render(<MealLogger aiEnabled={false} savedFoods={[]} returnTo="/log" />);
+    const upload = container.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+    const five = Array.from({ length: 5 }, (_, i) => new File(["x"], `f${i}.jpg`, { type: "image/jpeg" }));
+    fireEvent.change(upload, { target: { files: five } });
+    await waitFor(() => expect(screen.getAllByAltText(/Meal/)).toHaveLength(5), SETTLE);
+
+    fireEvent.change(upload, { target: { files: [new File(["x"], "f6.jpg", { type: "image/jpeg" })] } });
+    expect(await screen.findByText(/You can attach up to 5 photos/)).toBeTruthy();
+  });
+
+  it("reports a file that could not be read", async () => {
+    vi.mocked(fileToResizedDataUrl).mockRejectedValueOnce(new Error("read failed"));
+    const { container } = render(<MealLogger aiEnabled={false} savedFoods={[]} returnTo="/log" />);
+    const upload = container.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+    fireEvent.change(upload, { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
+    expect(await screen.findByText(/Couldn't read one of those images/)).toBeTruthy();
+  });
+
+  it("accepts a photo from the camera input, then opens both pickers", async () => {
+    const { container } = render(<MealLogger aiEnabled={false} savedFoods={[]} returnTo="/log" />);
+    const camera = container.querySelector('input[type="file"]:not([multiple])') as HTMLInputElement;
+    fireEvent.change(camera, { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
+    expect(await screen.findByLabelText("Remove photo 1", undefined, SETTLE)).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Take photo"));
+    fireEvent.click(screen.getByText("Upload more"));
+  });
+});
+
+describe("MealLogger analysis failure", () => {
+  it("returns to input when the analyze action throws", async () => {
+    vi.mocked(analyzeMealImage).mockRejectedValueOnce(new Error("boom"));
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    fireEvent.change(screen.getByLabelText(/Notes \(optional\)/), { target: { value: "x" } });
+    fireEvent.click(screen.getByText("Analyze with AI"));
+    expect(await screen.findByText("boom", undefined, SETTLE)).toBeTruthy();
+    expect(screen.getByText("Analyze with AI")).toBeTruthy();
+  });
+
+  it("analyzes a photo, shows thumbnails, and grounds the challenge on it", async () => {
+    const { container } = render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    const upload = container.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+    fireEvent.change(upload, { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
+    await screen.findByLabelText("Remove photo 1", undefined, SETTLE);
+
+    let resolveAnalyze!: (v: AnalyzeResult) => void;
+    vi.mocked(analyzeMealImage).mockReturnValueOnce(new Promise((r) => (resolveAnalyze = r)));
+    fireEvent.click(screen.getByText("Analyze with AI"));
+    expect(await screen.findByAltText("Analyzing 1", undefined, SETTLE)).toBeTruthy();
+
+    resolveAnalyze({ ok: true, data: analysis } as AnalyzeResult);
+    expect(await screen.findByAltText("Meal 1", undefined, SETTLE)).toBeTruthy();
+
+    vi.mocked(refineMealAnalysis).mockResolvedValueOnce({
+      ok: true,
+      data: { ...analysis, reply: "ok" },
+    } as never);
+    fireEvent.change(screen.getByPlaceholderText(/was a small portion/), { target: { value: "check" } });
+    fireEvent.click(screen.getByLabelText("Send to the AI"));
+    await screen.findByText("ok", undefined, SETTLE);
+    expect(refineMealAnalysis).toHaveBeenCalledWith(
+      expect.objectContaining({ base64Images: [{ data: "data:image/jpeg;base64,x" }] }),
+    );
+  });
+});
+
+describe("MealLogger refine failure", () => {
+  it("shows a refine error response", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+    vi.mocked(refineMealAnalysis).mockResolvedValueOnce({ ok: false, error: "nope" } as never);
+    fireEvent.change(screen.getByPlaceholderText(/was a small portion/), { target: { value: "x" } });
+    fireEvent.click(screen.getByLabelText("Send to the AI"));
+    expect(await screen.findByText("nope", undefined, SETTLE)).toBeTruthy();
+  });
+
+  it("surfaces a thrown refine error", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+    vi.mocked(refineMealAnalysis).mockRejectedValueOnce(new Error("boom"));
+    fireEvent.change(screen.getByPlaceholderText(/was a small portion/), { target: { value: "x" } });
+    fireEvent.click(screen.getByLabelText("Send to the AI"));
+    expect(await screen.findByText("boom", undefined, SETTLE)).toBeTruthy();
+  });
+
+  it("ignores an empty challenge on Enter", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+    fireEvent.keyDown(screen.getByPlaceholderText(/was a small portion/), { key: "Enter" });
+    expect(refineMealAnalysis).not.toHaveBeenCalled();
+  });
+});
+
+describe("MealLogger confirm-phase editing", () => {
+  it("edits description, meal type, location, and macros", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Bigger salad" } });
+    expect(screen.getByLabelText("Description")).toHaveValue("Bigger salad");
+
+    fireEvent.change(screen.getByLabelText("Meal type"), { target: { value: "Dinner" } });
+    expect(screen.getByLabelText("Meal type")).toHaveValue("Dinner");
+
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Home" } });
+    expect(screen.getByLabelText("Location")).toHaveValue("Home");
+
+    fireEvent.change(screen.getByLabelText(/Calories/), { target: { value: "600" } });
+    expect(screen.getByLabelText(/Calories/)).toHaveValue(600);
+  });
+
+  it("auto-maps the meal type from the logged time", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+    fireEvent.change(screen.getByLabelText(/Date & time/), { target: { value: "2026-12-04T08:30" } });
+    expect(screen.getByLabelText("Meal type")).toHaveValue("Breakfast");
+  });
+
+  it("edits the frequent-food name and quantity", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Greek Salad" } });
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "2" } });
+    expect(screen.getByLabelText("Name")).toHaveValue("Greek Salad");
+    expect(screen.getByLabelText("Quantity")).toHaveValue(2);
+  });
+});
+
+describe("MealLogger save validation", () => {
+  it("requires a date and time before saving", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+    fireEvent.change(screen.getByLabelText(/Date & time/), { target: { value: "" } });
+    fireEvent.click(screen.getByText("Save meal"));
+    expect(await screen.findByText(/Please set the date and time/)).toBeTruthy();
+  });
+
+  it("clears the confirmation when the location is edited", async () => {
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+    fireEvent.click(screen.getByText("Save meal"));
+    await findSavedConfirmation();
+
+    fireEvent.change(screen.getByLabelText("Location (optional)"), { target: { value: "Cafe" } });
+    expect(screen.queryByText(/Saved! Log another below\./)).toBeNull();
+  });
+});
+
+describe("MealLogger tabs and catalog bookkeeping", () => {
+  it("switches back to the photo tab", () => {
+    render(<MealLogger aiEnabled={false} savedFoods={[]} returnTo="/log" />);
+    fireEvent.click(screen.getByText("Frequent"));
+    fireEvent.click(screen.getByText("Photo"));
+    expect(screen.getByLabelText(/Notes \(optional\)/)).toBeTruthy();
+  });
+
+  it("logs a catalog-save failure without failing the save", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(createSavedFood).mockResolvedValue({ ok: false, error: "catalog down" } as never);
+    render(<MealLogger aiEnabled={true} savedFoods={[]} returnTo="/log" />);
+    await reachConfirm();
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText(/Unit/), { target: { value: "portion" } });
+    fireEvent.click(screen.getByText("Save meal"));
+    await findSavedConfirmation();
+
+    expect(errSpy).toHaveBeenCalledWith("createSavedFood failed", "catalog down");
+    errSpy.mockRestore();
   });
 });

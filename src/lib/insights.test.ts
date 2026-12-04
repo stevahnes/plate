@@ -48,4 +48,20 @@ describe("computeWeekPacing", () => {
     expect(protein?.perDay).toBeGreaterThan(0);
     expect(protein?.action.length).toBeGreaterThan(0);
   });
+
+  it("skips macros with no bound on the relevant side", () => {
+    const ins = computeWeekPacing(
+      EMPTY_TOTALS,
+      { ...DEFAULT_GOALS, cholesterol_mg: { min: 0, max: 0 } },
+      1,
+      6,
+    );
+    expect(ins.find((i) => i.macro.key === "cholesterol_mg")).toBeUndefined();
+  });
+
+  it("says 'already over budget' when a ceiling already exceeds the week", () => {
+    const { find } = kindFor({ ...EMPTY_TOTALS, fats_g: 600 }, 1);
+    expect(find("fats_g")?.kind).toBe("watch");
+    expect(find("fats_g")?.action).toContain("Already over the weekly budget");
+  });
 });

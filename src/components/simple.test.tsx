@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 
 vi.mock("react-markdown", () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("remark-gfm", () => ({ default: () => undefined }));
+
+const { setThemeMock } = vi.hoisted(() => ({ setThemeMock: vi.fn() }));
+vi.mock("next-themes", () => ({
+  ThemeProvider: ({ children }: { children?: React.ReactNode }) =>
+    React.createElement(React.Fragment, null, children),
+  useTheme: () => ({ theme: "light", setTheme: setThemeMock, resolvedTheme: "light", themes: ["light", "dark"] }),
+}));
 
 import { ConfigBanner } from "./config-banner";
 import { ErrorBanner } from "./error-banner";
@@ -67,6 +74,12 @@ describe("simple components", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(3);
   });
 
+  it("ThemeToggle sets the theme from a radio", () => {
+    render(<ThemeToggle />);
+    fireEvent.click(screen.getByLabelText("Dark"));
+    expect(setThemeMock).toHaveBeenCalledWith("dark");
+  });
+
   it("ThemeProvider renders children", () => {
     render(
       <ThemeProvider>
@@ -81,6 +94,11 @@ describe("simple components", () => {
     expect(screen.getByText("Eaten")).toBeTruthy();
     render(<MacroBar value={40} range={{ min: 30, max: 0 }} label="Protein" unit="g" color="var(--protein)" />);
     expect(screen.getByText("Protein")).toBeTruthy();
+  });
+
+  it("MacroRing shows an over-budget caption", () => {
+    render(<MacroRing value={2500} range={{ min: 1800, max: 2200 }} label="Eaten" unit="kcal" color="var(--calories)" />);
+    expect(screen.getByText(/300 kcal over/)).toBeTruthy();
   });
 
   it("Greeting renders a non-empty string", () => {

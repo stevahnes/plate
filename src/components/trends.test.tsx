@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("recharts", () => {
   const P = (props: { children?: unknown }) => props.children ?? null;
@@ -52,5 +52,11 @@ describe("TrendCharts", () => {
   it("renders range buttons and macro cards", () => {
     render(<TrendCharts logs={[]} goals={DEFAULT_GOALS} />);
     expect(screen.getByText(/Calories/)).toBeTruthy();
+  });
+
+  it("switches the range", () => {
+    render(<TrendCharts logs={[]} goals={DEFAULT_GOALS} />);
+    fireEvent.click(screen.getByText("14 days"));
+    expect(screen.getByText("14 days")).toBeTruthy();
   });
 });

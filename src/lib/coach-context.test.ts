@@ -22,7 +22,7 @@ vi.mock("./queries", () => ({
 }));
 
 import { buildCoachContext, resolveTimeZone, timeContext, triggerContext } from "./coach-context";
-import { cachedLogs, cachedWorkouts } from "./queries";
+import { cachedGoals, cachedLogs, cachedWorkouts } from "./queries";
 import type { MealLog, Workout } from "./types";
 
 beforeEach(() => {
@@ -167,5 +167,62 @@ describe("buildCoachContext with unparseable rows", () => {
     ]);
     const other = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-03T12:00:00Z" });
     expect(other.contextText).toContain("Nothing logged yet today.");
+  });
+});
+
+describe("triggerContext edge branches", () => {
+  const now = new Date("2026-12-03T22:00:00Z");
+
+  it("coaches the next best move for a normal-hour meal", () => {
+    const block = triggerContext(
+      { kind: "meal", eventIso: "2026-12-03T12:00:00Z", mealType: "Lunch" },
+      now,
+      "UTC",
+      [],
+    );
+    expect(block.guidance).toContain("best next move");
+  });
+
+  it("coaches post-workout recovery when food was logged after the workout", () => {
+    const block = triggerContext(
+      { kind: "workout", eventIso: "2026-12-03T21:40:00Z", workoutType: "Strength" },
+      now,
+      "UTC",
+      [{ ...GOOD_LOG, timestamp: "2026-12-03T22:00:00Z" }],
+    );
+    expect(block.guidance).toContain("post-workout recovery");
+  });
+});
+
+describe("buildCoachContext goal/workout summaries", () => {
+  it("falls back to the server clock when no nowIso is provided", async () => {
+    const ctx = await buildCoachContext({ tz: "UTC" });
+    expect(ctx.contextText).toContain("Local time");
+    expect(ctx.contextText).toContain("Already eaten today");
+  });
+
+  it("reports 'no goal set' for a macro with no floor or ceiling", async () => {
+    vi.mocked(cachedGoals).mockResolvedValueOnce({
+      timestamp: "", calories: { min: 1800, max: 2200 }, protein_g: { min: 140, max: 0 },
+      carbs_g: { min: 0, max: 250 }, fats_g: { min: 0, max: 70 },
+      cholesterol_mg: { min: 0, max: 0 }, fibre_g: { min: 30, max: 0 },
+    });
+    const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-03T12:00:00Z" });
+    expect(ctx.contextText).toContain("no goal set");
+  });
+
+  it("reports OVER ceiling when a log exceeds a macro ceiling", async () => {
+    vi.mocked(cachedLogs).mockResolvedValueOnce([{ ...GOOD_LOG, calories: 3000 }]);
+    const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-03T12:00:00Z" });
+    expect(ctx.contextText).toContain("OVER ceiling by 800");
+  });
+
+  it("sorts today's workouts chronologically", async () => {
+    vi.mocked(cachedWorkouts).mockResolvedValueOnce([
+      { id: "w2", timestamp: "2026-12-03T12:00:00Z", date: "2026-12-03", type: "Run", note: "" },
+      { id: "w1", timestamp: "2026-12-03T09:00:00Z", date: "2026-12-03", type: "Yoga", note: "" },
+    ]);
+    const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-03T13:00:00Z" });
+    expect(ctx.contextText.indexOf("Yoga")).toBeLessThan(ctx.contextText.indexOf("Run"));
   });
 });

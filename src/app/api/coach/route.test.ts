@@ -22,6 +22,7 @@ import { POST } from "./route";
 import { generateObject } from "ai";
 import { isAIConfigured } from "@/lib/ai";
 import { getSessionRole } from "@/lib/auth";
+import { buildCoachContext } from "@/lib/coach-context";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,5 +53,19 @@ describe("POST /api/coach", () => {
     const body = await res.json();
     expect(body.advice).toBe("Eat chicken.");
     expect(body.remaining.calories).toBe(100);
+  });
+
+  it("falls back when the request body is malformed", async () => {
+    const badReq = { json: async () => { throw new Error("bad json"); } } as unknown as Request;
+    vi.mocked(generateObject).mockResolvedValueOnce({
+      object: { headline: "H", advice: "A" },
+      usage: {},
+    } as never);
+    expect((await POST(badReq)).status).toBe(200);
+  });
+
+  it("500s when the coach pipeline fails", async () => {
+    vi.mocked(buildCoachContext).mockRejectedValueOnce(new Error("boom"));
+    expect((await POST(req({ prompt: "hi" }))).status).toBe(500);
   });
 });

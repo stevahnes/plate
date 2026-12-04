@@ -8,6 +8,7 @@ vi.mock("@/lib/queries", () => ({
 
 import { saveGoals } from "./goals";
 import { appendGoals } from "@/lib/sheets";
+import { getSessionRole } from "@/lib/auth";
 import { DEFAULT_GOALS } from "@/lib/types";
 
 beforeEach(() => {
@@ -43,5 +44,26 @@ describe("saveGoals", () => {
     expect(appendGoals).toHaveBeenCalled();
     const appended = vi.mocked(appendGoals).mock.calls[0][0];
     expect(appended.protein_g.min).toBe(0);
+  });
+
+  it("passes the edit gate when locked with the edit role", async () => {
+    process.env.APP_PASSCODE = "pw";
+    const res = await saveGoals(input());
+    expect(res.ok).toBe(true);
+  });
+
+  it("rejects view-only sessions when locked", async () => {
+    process.env.APP_PASSCODE = "pw";
+    vi.mocked(getSessionRole).mockResolvedValueOnce("view");
+    const res = await saveGoals(input());
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("Edit access");
+  });
+
+  it("returns an error when appending fails", async () => {
+    vi.mocked(appendGoals).mockRejectedValueOnce(new Error("sheet down"));
+    const res = await saveGoals(input());
+    expect(res.ok).toBe(false);
+    expect(res.error).toBe("sheet down");
   });
 });

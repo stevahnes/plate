@@ -52,6 +52,17 @@ describe("currentStage", () => {
     const ateSince = meal("Breakfast", at(10).toISOString());
     expect(currentStage(at(10), [ateSince], [w]).id).toBe("after_breakfast");
   });
+
+  it("tolerates an unparseable workout timestamp", () => {
+    const w = workout("not-a-date");
+    expect(currentStage(at(10), [], [w]).id).toBe("start");
+  });
+
+  it("tolerates an unparseable meal timestamp when comparing ateSince", () => {
+    const w = workout(at(10).toISOString());
+    const badMeal = meal("Lunch", "not-a-date");
+    expect(currentStage(at(10), [badMeal], [w]).id).toBe("post_workout");
+  });
 });
 
 describe("situationKey", () => {
