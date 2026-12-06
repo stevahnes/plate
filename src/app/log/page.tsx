@@ -55,12 +55,18 @@ async function LogSection({
   isEditor: boolean;
   dateParam?: string;
 }) {
-  const { logs, goals } = await loadData();
+  const { logs, goals, weekSplit } = await loadData();
   // Which day a log belongs to depends on the viewer's timezone, so the day view
   // is resolved on the client.
   return (
     <ClientOnly fallback={<DayLogSkeleton />}>
-      <DayLog logs={logs} goals={goals} isEditor={isEditor} dateParam={dateParam} />
+      <DayLog
+        logs={logs}
+        goals={goals}
+        weekSplit={weekSplit}
+        isEditor={isEditor}
+        dateParam={dateParam}
+      />
     </ClientOnly>
   );
 }

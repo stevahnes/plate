@@ -20,8 +20,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MACROS, MACRO_BY_KEY } from "@/lib/macros";
 import { averageTotals, lastNDaysTotals } from "@/lib/nutrition";
 import { formatGoalRange } from "@/lib/goals";
+import { splitGoals } from "@/lib/week-plan";
 import { cn, formatNumber } from "@/lib/utils";
-import type { Goals, MacroKey, MealLog } from "@/lib/types";
+import type { Goals, MacroKey, MealLog, WeekSplitPolicy } from "@/lib/types";
 import { ClientOnly } from "@/components/client-only";
 import { MacroAreaChart } from "@/components/trends/macro-area-chart";
 import { axisTick, tooltipStyle } from "@/components/trends/chart-style";
@@ -37,13 +38,33 @@ const DISTRIBUTION_KEYS: MacroKey[] = ["protein_g", "carbs_g", "fats_g"];
  * the trailing-30-day window depend on the viewer's timezone, so both are derived
  * here on the client.
  */
-export function TrendCharts({ logs, goals }: { logs: MealLog[]; goals: Goals }) {
+export function TrendCharts({
+  logs,
+  goals,
+  weekSplit,
+}: {
+  logs: MealLog[];
+  goals: Goals;
+  weekSplit: WeekSplitPolicy;
+}) {
   const [range, setRange] = useState<Range>(7);
 
   const data = useMemo(() => lastNDaysTotals(logs, Math.max(...RANGES)), [logs]);
   const sliced = useMemo(() => data.slice(-range), [data, range]);
   const averages = useMemo(() => averageTotals(sliced), [sliced]);
   const macroMeta = MACROS.find((m) => m.key === "calories")!;
+
+  // With the split on, a single band would contradict the day views: the series
+  // crosses two different targets. Both bands are drawn instead, so a weekend
+  // spike reads against the allowance that actually applied to it. With it off
+  // the two collapse to the same values and this renders exactly as before.
+  const split = useMemo(() => splitGoals(goals, weekSplit), [goals, weekSplit]);
+  const bands = weekSplit.enabled
+    ? [
+        { key: "weekend", range: split.weekend.calories, label: "Sat–Sun" },
+        { key: "weekday", range: split.weekday.calories, label: "Mon–Thu" },
+      ]
+    : [{ key: "base", range: goals.calories, label: "" }];
 
   return (
     <div className="space-y-6">
@@ -105,31 +126,50 @@ export function TrendCharts({ logs, goals }: { logs: MealLog[]; goals: Goals }) 
                   contentStyle={tooltipStyle}
                   formatter={(v) => [`${formatNumber(Number(v))} kcal`, "Calories"]}
                 />
-                {goals.calories.min > 0 && goals.calories.max > 0 && (
-                  <ReferenceArea
-                    y1={goals.calories.min}
-                    y2={goals.calories.max}
-                    fill={macroMeta.color}
-                    fillOpacity={0.08}
-                    stroke="none"
-                  />
+                {bands.map((b) =>
+                  b.range.min > 0 && b.range.max > 0 ? (
+                    <ReferenceArea
+                      key={`area-${b.key}`}
+                      y1={b.range.min}
+                      y2={b.range.max}
+                      fill={macroMeta.color}
+                      fillOpacity={0.08}
+                      stroke="none"
+                    />
+                  ) : null,
                 )}
-                {goals.calories.min > 0 && (
-                  <ReferenceLine
-                    y={goals.calories.min}
-                    stroke={macroMeta.color}
-                    strokeDasharray="5 5"
-                    strokeOpacity={0.6}
-                    label={{ value: "Floor", position: "right", fontSize: 10, fill: "var(--muted-foreground)" }}
-                  />
+                {bands.map((b) =>
+                  b.range.min > 0 ? (
+                    <ReferenceLine
+                      key={`floor-${b.key}`}
+                      y={b.range.min}
+                      stroke={macroMeta.color}
+                      strokeDasharray="5 5"
+                      strokeOpacity={0.6}
+                      label={{
+                        value: b.label ? `${b.label} floor` : "Floor",
+                        position: "right",
+                        fontSize: 10,
+                        fill: "var(--muted-foreground)",
+                      }}
+                    />
+                  ) : null,
                 )}
-                {goals.calories.max > 0 && (
-                  <ReferenceLine
-                    y={goals.calories.max}
-                    stroke={macroMeta.color}
-                    strokeDasharray="5 5"
-                    label={{ value: "Ceiling", position: "right", fontSize: 10, fill: "var(--muted-foreground)" }}
-                  />
+                {bands.map((b) =>
+                  b.range.max > 0 ? (
+                    <ReferenceLine
+                      key={`ceiling-${b.key}`}
+                      y={b.range.max}
+                      stroke={macroMeta.color}
+                      strokeDasharray="5 5"
+                      label={{
+                        value: b.label ? `${b.label} ceiling` : "Ceiling",
+                        position: "right",
+                        fontSize: 10,
+                        fill: "var(--muted-foreground)",
+                      }}
+                    />
+                  ) : null,
                 )}
                 <Line
                   type="monotone"
@@ -185,8 +225,14 @@ export function TrendCharts({ logs, goals }: { logs: MealLog[]; goals: Goals }) 
       </Card>
 
       {/* Cholesterol + fibre — one reusable macro area chart each */}
-      <MacroAreaChart data={sliced} macro={MACRO_BY_KEY.cholesterol_mg} range={goals.cholesterol_mg} />
-      <MacroAreaChart data={sliced} macro={MACRO_BY_KEY.fibre_g} range={goals.fibre_g} />
+      <MacroAreaChart
+        data={sliced}
+        macro={MACRO_BY_KEY.cholesterol_mg}
+        range={split.weekday.cholesterol_mg}
+        relaxedRange={weekSplit.enabled ? split.weekend.cholesterol_mg : undefined}
+      />
+      {/* Fibre is a floor, so it is held every day — one line, no relaxed band. */}
+      <MacroAreaChart data={sliced} macro={MACRO_BY_KEY.fibre_g} range={split.weekday.fibre_g} />
     </div>
   );
 }

@@ -23,7 +23,7 @@ and **Lucide** icons.
 | `/add`     | The AI logger — upload a photo + notes + location, get an AI estimate, edit, and confirm before saving. Or switch to the "Frequent" tab to pick a saved food, key in an amount, and skip the AI call entirely. |
 | `/log`     | Daily log grouped by meal type — each group carries a color + icon identity, cards show a headline calorie figure and a compact macro readout, and the day header has a goal-aware calorie ring + macro bars for all six macros. Navigate any past day with the date picker. |
 | `/weekly`  | AI nutritionist recap of the completed week — wins, what cost you, and a single **objective, macro-aligned focus** for the coming week (e.g. "avg protein ≥ 140 g") that the Home/dashboard tracks live. May also propose adjusted daily targets. |
-| `/goals`   | Set daily nutrition targets as floor/ceiling ranges (appends a new row to the `Goals` sheet).                                       |
+| `/goals`   | Set nutrition targets as floor/ceiling ranges (appends a new row to the `Goals` sheet), plus the **week plan** — stricter Mon–Thu, relaxed Sat–Sun, and a Friday decided by how the week is going. |
 | `/foods`   | Manage the frequent-foods catalog — add a food manually, or check "save this as a frequent food" on the AI confirm screen after analyzing a photo. |
 | `/trends`  | Recharts analytics — calorie line chart, stacked macro distribution, cholesterol and fibre area charts, and average metric cards for all six macros (7 / 14 / 30 days). |
 
@@ -116,12 +116,59 @@ floor/ceiling range (`_min` / `_max`, where `0` means "no bound on that side"):
 timestamp | calories_min | calories_max | protein_g_min | protein_g_max | carbs_g_min | carbs_g_max | fats_g_min | fats_g_max | cholesterol_mg_min | cholesterol_mg_max | fibre_g_min | fibre_g_max
 ```
 
+**`Settings`** — a single-row document holding the live weekly plan: the tracked focus plus
+the weekday/weekend split policy (JSON). The `week_split_json` column was appended later;
+an older two-column sheet picks it up on the next write and reads as "split off" until then:
+
+```
+updated_at | active_focus_json | week_split_json
+```
+
 **`SavedFoods`** — the frequent-foods catalog. Macros are per `serving_size` of `serving_unit`
 (e.g. per 100 of "g", or per 1 of "portion") — logging an amount scales them proportionally:
 
 ```
 id | name | meal_type | location | serving_unit | serving_size | calories | protein_g | carbs_g | fats_g | cholesterol_mg | usage_count | last_used_at | created_at
 ```
+
+---
+
+## Week plan — weekday / weekend split
+
+Off by default. When switched on at `/goals`, your daily goals are read as a **weekly
+average** and the per-day targets are derived from them:
+
+```
+r = 1 + weekendBoostPct/100
+weekday = 7 / (5 + 2r)   ×  base        weekend = r × weekday
+```
+
+Solving `5·weekday + 2·weekend = 7·base` means the **weekly calorie budget never moves** —
+weekdays are tightened by exactly what the weekend is given. At the default +20%, a
+1,800–2,200 kcal base becomes 1,703–2,081 Mon–Thu and 2,043–2,497 Sat–Sun, and the week
+still totals 7 × 2,200. Because the budget is preserved, the Home "This week" pacing view
+needs no adjustment at all.
+
+The relaxation applies to the calorie band and the carb/fat/cholesterol ceilings. The
+**protein and fibre floors are held every day** — a cheat day should cost calories, not
+protein.
+
+**Friday is the swing day.** It follows weekday targets unless Mon–Thu earned otherwise:
+
+| Check | Default | Why |
+| --- | --- | --- |
+| Days logged | all 4 | With nothing logged, intake is 0, which would sail under any budget — Friday must not relax on an absence of evidence. |
+| Calories | ≤ 100% of the Mon–Thu budget | On or under plan. |
+| Protein | ≥ 95% of the Mon–Thu floor | A small shortfall is tolerated. |
+
+All three thresholds are configurable. When Friday does relax, its ceiling is capped to
+what the week actually has left (`7 × base − Mon–Thu actual − 2 × weekend`), floored at the
+weekday ceiling so a relaxed Friday is never *stricter* than a strict one. So a week that
+only just squeaked past the threshold opens Friday up by only the surplus it truly banked.
+
+The current verdict shows as a badge on Home and `/log`, with one line explaining it, and is
+fed to the AI coach and the weekly review so they judge each day against the target it was
+actually held to.
 
 ---
 
@@ -177,6 +224,7 @@ src/
     weekly.ts             # Week math + deterministic weekly stats + focus tracking
     insights.ts           # Pure week-pacing engine (powers the Home Priorities panel)
     goals.ts              # Floor/ceiling goal evaluation
+    week-plan.ts          # Weekday/weekend split + the Friday strict-or-relaxed rule
     meal-types.tsx        # Per-meal-type icon + accent color identity
     types.ts, macros.ts, image.ts, utils.ts
 ```

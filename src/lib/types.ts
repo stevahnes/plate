@@ -171,6 +171,58 @@ export const DEFAULT_GOALS: Goals = {
   fibre_g: { min: 30, max: 0 },
 };
 
+/* ------------------------------------------------------------------ */
+/* Weekday / weekend split                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Policy for splitting the week into stricter weekdays and relaxed weekends,
+ * while keeping the overall weekly calorie budget intact.
+ *
+ * The user still sets ONE set of daily goals (`Goals`), which the split reads as
+ * the *weekly average*. Weekday and weekend targets are then derived from it, so
+ * `4 × weekday + Friday + 2 × weekend` always equals `7 × base` — the budget
+ * can't be blown by mis-entering numbers.
+ *
+ * Mon–Thu are weekdays and Sat–Sun are weekends. Friday is the swing day: it
+ * follows weekday targets unless Mon–Thu came in on track (see
+ * `assessMidweek`), in which case it is relaxed up to the surplus actually
+ * banked.
+ */
+export interface WeekSplitPolicy {
+  /** Off by default — existing goals behave exactly as before until opted in. */
+  enabled: boolean;
+  /**
+   * How much more a weekend day gets than a weekday, as a percentage. 20 means a
+   * weekend day's calorie band is 1.2× a weekday's. 0 makes every day equal.
+   */
+  weekendBoostPct: number;
+  /**
+   * Share of the Mon–Thu weekday calorie budget you must be at or under to earn
+   * a relaxed Friday. 100 = "at or under budget"; 105 would allow 5% over.
+   */
+  calorieThresholdPct: number;
+  /**
+   * Share of the Mon–Thu protein floor you must have hit to earn a relaxed
+   * Friday. 95 = "within 5% of the floor".
+   */
+  proteinThresholdPct: number;
+  /**
+   * How many of Mon–Thu must have meals logged before Friday can be relaxed.
+   * Guards the degenerate case: with nothing logged, intake is 0, which would
+   * otherwise pass the calorie check and relax Friday on no evidence.
+   */
+  minLoggedDays: number;
+}
+
+export const DEFAULT_WEEK_SPLIT: WeekSplitPolicy = {
+  enabled: false,
+  weekendBoostPct: 20,
+  calorieThresholdPct: 100,
+  proteinThresholdPct: 95,
+  minLoggedDays: 4,
+};
+
 /**
  * One AI call's token usage, persisted to the `Usage` sheet so cost history
  * survives (Vercel Hobby keeps runtime logs only briefly). `cost_usd` is 0 when

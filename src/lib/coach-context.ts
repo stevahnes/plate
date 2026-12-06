@@ -4,6 +4,7 @@ import { sumTotals } from "./nutrition";
 import { evaluateGoal } from "./goals";
 import { computeWeekPacing } from "./insights";
 import { currentWeekStart, dayKeyForLog, logsInWeek, weekDayKeys } from "./weekly";
+import { weekPlanForDay } from "./week-plan";
 import { MACROS } from "./macros";
 import { dateKeyInZone, hourInZone } from "./utils";
 import type { CoachTrigger, MealLog, Workout } from "./types";
@@ -178,6 +179,18 @@ export async function buildCoachContext(args: {
   const totals = sumTotals(todayLogs);
   const { label: timeOfDay, guidance } = timeContext(hour);
 
+  // Today is judged against its own targets: tighter Mon–Thu, relaxed Sat–Sun,
+  // and a Friday decided from how Mon–Thu went. Without this the coach would
+  // quote the base numbers and contradict what the dashboard shows.
+  const plan = weekPlanForDay({
+    dayKey: today,
+    base: goals,
+    policy: settings.weekSplit,
+    logs: allLogs,
+    tz: timeZone,
+  });
+  const dayGoals = plan.goals;
+
   const eatenSummary =
     todayLogs.length === 0
       ? "Nothing logged yet today."
@@ -189,7 +202,7 @@ export async function buildCoachContext(args: {
 
   const goalSummary = MACROS.map((m) => {
     const consumed = Math.round(totals[m.key]);
-    const r = goals[m.key];
+    const r = dayGoals[m.key];
     const e = evaluateGoal(consumed, r);
     if (e.kind === "none") return `${m.label}: ${consumed}${m.unit} eaten (no goal set)`;
     const bounds: string[] = [];
@@ -244,22 +257,29 @@ export async function buildCoachContext(args: {
           })
           .join("\n");
 
+  const planLine = plan.label
+    ? `${plan.label} — ${plan.caption} The weekly calorie budget is unchanged either way: ` +
+      `weekdays are tightened by exactly what the weekend is given, so today's targets below ` +
+      `ARE the right ones to coach against. Do not quote a different daily number.`
+    : "no weekday/weekend split — one goal set applies every day.";
+
   const contextText =
     `Local time: ${localTime || `${hour}:00`} (${timeOfDay}).\n` +
     `Time guidance: ${guidance}\n` +
-    `Current weekly focus: ${focusLine}\n\n` +
+    `Current weekly focus: ${focusLine}\n` +
+    `Week plan: ${planLine}\n\n` +
     `Today vs. goals (floor/ceiling):\n${goalSummary}\n\n` +
     `This week's pacing:\n${pacingSummary}\n\n` +
     `Workouts today:\n${workoutSummary}\n\n` +
     `Already eaten today:\n${eatenSummary}`;
 
-  const caloriesEval = evaluateGoal(Math.round(totals.calories), goals.calories);
-  const proteinEval = evaluateGoal(Math.round(totals.protein_g), goals.protein_g);
+  const caloriesEval = evaluateGoal(Math.round(totals.calories), dayGoals.calories);
+  const proteinEval = evaluateGoal(Math.round(totals.protein_g), dayGoals.protein_g);
   const remaining = {
     calories: caloriesEval.hasMax
-      ? Math.round(goals.calories.max - totals.calories)
+      ? Math.round(dayGoals.calories.max - totals.calories)
       : caloriesEval.hasMin
-        ? Math.round(goals.calories.min - totals.calories)
+        ? Math.round(dayGoals.calories.min - totals.calories)
         : 0,
     protein_g: proteinEval.toFloor,
   };

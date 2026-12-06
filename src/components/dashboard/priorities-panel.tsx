@@ -26,9 +26,11 @@ import { getStageCoaching } from "@/app/actions/coach";
 import { currentWeekStart, dayKey, dayKeyForLog, logsInWeek, weekDayKeys } from "@/lib/weekly";
 import { logsOnLocalDay, sumTotals } from "@/lib/nutrition";
 import { evaluateGoal, type GoalEvaluation } from "@/lib/goals";
+import { weekPlanForDay, type EffectiveDayGoals } from "@/lib/week-plan";
+import { WeekPlanBadge } from "@/components/week-plan-badge";
 import { MACROS } from "@/lib/macros";
 import { cn, dateKeyInZone, formatNumber, toDateKey } from "@/lib/utils";
-import type { CoachTrigger, Goals, MealLog, Workout } from "@/lib/types";
+import type { CoachTrigger, Goals, MealLog, WeekSplitPolicy, Workout } from "@/lib/types";
 
 type View = "today" | "week";
 const VIEW_KEY = "home-panel-view";
@@ -42,11 +44,14 @@ const VIEW_KEY = "home-panel-view";
 export function PrioritiesPanel({
   logs,
   goals,
+  weekSplit,
   workouts,
   logsUnavailable = false,
 }: {
   logs: MealLog[];
   goals: Goals;
+  /** Weekday/weekend split policy — resolves which targets today is judged against. */
+  weekSplit: WeekSplitPolicy;
   workouts: Workout[];
   /** The logs read failed — the day is unknown, not empty. */
   logsUnavailable?: boolean;
@@ -118,11 +123,12 @@ export function PrioritiesPanel({
           <TodayView
             logs={logs}
             goals={goals}
+            weekSplit={weekSplit}
             workouts={workouts}
             logsUnavailable={logsUnavailable}
           />
         ) : (
-          <WeekPacing logs={logs} goals={goals} />
+          <WeekPacing logs={logs} goals={goals} weekSplit={weekSplit} />
         )}
       </CardContent>
     </Card>
@@ -136,15 +142,17 @@ export function PrioritiesPanel({
 function TodayView({
   logs,
   goals,
+  weekSplit,
   workouts,
   logsUnavailable,
 }: {
   logs: MealLog[];
   goals: Goals;
+  weekSplit: WeekSplitPolicy;
   workouts: Workout[];
   logsUnavailable: boolean;
 }) {
-  const { todayLogs, todayWorkouts, totals, stage, trigger, key } = useMemo(() => {
+  const { todayLogs, todayWorkouts, totals, stage, trigger, key, plan } = useMemo(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const todayKey = dateKeyInZone(new Date(), tz);
     const todayLogs = logs.filter((l) => dayKeyForLog(l, tz) === todayKey);
@@ -178,8 +186,13 @@ function TodayView({
       todayWorkouts.length,
       lastWorkout?.id ?? "",
     );
-    return { todayLogs, todayWorkouts, totals, stage, trigger, key };
-  }, [logs, workouts]);
+    // Which targets today is actually judged against: tighter Mon–Thu, relaxed
+    // Sat–Sun, and a Friday decided from how Mon–Thu went.
+    const plan = weekPlanForDay({ dayKey: todayKey, base: goals, policy: weekSplit, logs, tz });
+    return { todayLogs, todayWorkouts, totals, stage, trigger, key, plan };
+  }, [logs, workouts, goals, weekSplit]);
+
+  const dayGoals = plan.goals;
 
   const calorieMacro = MACROS[0];
   const secondaryMacros = MACROS.slice(1);
@@ -250,12 +263,18 @@ function TodayView({
   return (
     <div className="space-y-4">
       {/* Stage headline */}
-      <p className="text-sm">
-        <span className="font-semibold">{stage.label}</span>
-        {stage.nextMeal && (
-          <span className="text-muted-foreground"> · next up: {stage.nextMeal}</span>
-        )}
-      </p>
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+          <p className="text-sm">
+            <span className="font-semibold">{stage.label}</span>
+            {stage.nextMeal && (
+              <span className="text-muted-foreground"> · next up: {stage.nextMeal}</span>
+            )}
+          </p>
+          <WeekPlanBadge plan={plan} />
+        </div>
+        {plan.caption && <p className="text-xs text-muted-foreground">{plan.caption}</p>}
+      </div>
 
       {/* How the day is going — calorie ring + macro bars */}
       {todayLogs.length > 0 ? (
@@ -263,7 +282,7 @@ function TodayView({
           <div className="flex justify-center">
             <MacroRing
               value={totals.calories}
-              range={goals.calories}
+              range={dayGoals.calories}
               label="Eaten"
               unit={calorieMacro.unit}
               color={calorieMacro.color}
@@ -276,7 +295,7 @@ function TodayView({
               <MacroBar
                 key={m.key}
                 value={totals[m.key]}
-                range={goals[m.key]}
+                range={dayGoals[m.key]}
                 label={m.label}
                 unit={m.unit}
                 color={m.color}
@@ -349,24 +368,45 @@ function TodayView({
 interface WeekDerived {
   insights: MacroInsight[];
   calEval: GoalEvaluation;
+  plan: EffectiveDayGoals;
 }
 
-function computeWeekDerived(logs: MealLog[], goals: Goals): WeekDerived {
+function computeWeekDerived(
+  logs: MealLog[],
+  goals: Goals,
+  weekSplit: WeekSplitPolicy,
+): WeekDerived {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const cw = currentWeekStart(new Date(), tz);
   const keys = weekDayKeys(cw);
-  const idx = keys.indexOf(dayKey(new Date(), tz));
+  const today = dayKey(new Date(), tz);
+  const idx = keys.indexOf(today);
   const daysElapsed = idx >= 0 ? idx + 1 : 7;
   const daysLeft = idx >= 0 ? 7 - idx : 1;
 
   const weekTotals = sumTotals(logsInWeek(logs, cw, tz));
+  // Pacing is deliberately computed against the BASE goals: the split preserves
+  // the weekly budget (bound × 7) exactly, so the week view needs no adjustment.
   const insights = computeWeekPacing(weekTotals, goals, daysElapsed, daysLeft);
-  const calEval = evaluateGoal(sumTotals(logsOnLocalDay(logs, toDateKey())).calories, goals.calories);
-  return { insights, calEval };
+  // The today strip, though, is a single day — it gets that day's targets.
+  const plan = weekPlanForDay({ dayKey: today, base: goals, policy: weekSplit, logs, tz });
+  const calEval = evaluateGoal(
+    sumTotals(logsOnLocalDay(logs, toDateKey())).calories,
+    plan.goals.calories,
+  );
+  return { insights, calEval, plan };
 }
 
-function WeekPacing({ logs, goals }: { logs: MealLog[]; goals: Goals }) {
-  const { insights, calEval } = computeWeekDerived(logs, goals);
+function WeekPacing({
+  logs,
+  goals,
+  weekSplit,
+}: {
+  logs: MealLog[];
+  goals: Goals;
+  weekSplit: WeekSplitPolicy;
+}) {
+  const { insights, calEval, plan } = computeWeekDerived(logs, goals, weekSplit);
   const flagged = insights.filter((i) => i.kind !== "ok");
 
   return (
@@ -383,7 +423,7 @@ function WeekPacing({ logs, goals }: { logs: MealLog[]; goals: Goals }) {
           ))}
         </ul>
       )}
-      <TodayStrip calEval={calEval} />
+      <TodayStrip calEval={calEval} plan={plan} />
     </div>
   );
 }
@@ -421,7 +461,7 @@ function InsightRow({ insight }: { insight: MacroInsight }) {
   );
 }
 
-function TodayStrip({ calEval }: { calEval: GoalEvaluation }) {
+function TodayStrip({ calEval, plan }: { calEval: GoalEvaluation; plan: EffectiveDayGoals }) {
   let text: string;
   if (!calEval.hasMax) text = "Logged so far today";
   else if (calEval.overBy > 0) text = `${formatNumber(calEval.overBy)} kcal over today`;
@@ -432,6 +472,7 @@ function TodayStrip({ calEval }: { calEval: GoalEvaluation }) {
       <span className="flex items-center gap-2 text-sm tabular-nums">
         <Flame className="size-4 shrink-0 text-[var(--calories)]" />
         {text}
+        <WeekPlanBadge plan={plan} />
       </span>
       <div className="flex items-center gap-3">
         <Link href="/log" className="text-xs font-medium text-primary hover:underline">

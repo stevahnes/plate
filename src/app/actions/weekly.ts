@@ -16,17 +16,20 @@ import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import {
   cachedGoals,
   cachedLogs,
+  cachedSettings,
   cachedWeeklyReviews,
   SHEETS_TAGS,
 } from "@/lib/queries";
 import { addDaysKey, buildWeeklyStats } from "@/lib/weekly";
 import { MACROS } from "@/lib/macros";
 import { formatGoalRange } from "@/lib/goals";
+import { assessMidweek, splitGoals } from "@/lib/week-plan";
 import {
   weeklyReviewSchema,
   type Goals,
   type WeeklyReview,
   type WeeklyStats,
+  type WeekSplitPolicy,
 } from "@/lib/types";
 
 async function assertEditRole(): Promise<void> {
@@ -51,7 +54,7 @@ export interface GenerateReviewResult {
 const WEEKDAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Renders the deterministic figures as a compact text block for the prompt. */
-function statsToPrompt(stats: WeeklyStats, goals: Goals): string {
+function statsToPrompt(stats: WeeklyStats, goals: Goals, weekSplit: WeekSplitPolicy): string {
   const r0 = (n: number) => Math.round(n);
 
   const table = stats.days
@@ -77,6 +80,31 @@ function statsToPrompt(stats: WeeklyStats, goals: Goals): string {
     (m) => `- ${m.label}: daily goal ${formatGoalRange(goals[m.key], m.unit)}`,
   ).join("\n");
 
+  // With the split on, judging every day against the base numbers would read a
+  // planned weekend as a failure. Spell out which target each day actually had.
+  let splitBlock = "";
+  if (weekSplit.enabled) {
+    const { weekday, weekend } = splitGoals(goals, weekSplit);
+    const a = assessMidweek(stats.days.slice(0, 4), goals, weekSplit);
+    const splitLines = MACROS.map(
+      (m) =>
+        `- ${m.label}: Mon–Thu ${formatGoalRange(weekday[m.key], m.unit)} | ` +
+        `Sat–Sun ${formatGoalRange(weekend[m.key], m.unit)}`,
+    ).join("\n");
+    splitBlock = [
+      "",
+      "WEEKDAY/WEEKEND SPLIT IS ACTIVE. The goals above are the weekly AVERAGE; each day was",
+      "actually held to the targets below. The weekly budget is identical either way — weekdays",
+      "are tightened by exactly what the weekend is given — so a bigger Sat/Sun is PLANNED, not a",
+      "slip. Judge each day against its own column and never call a within-target weekend a",
+      "blowout. Protein and fibre floors are held every day.",
+      splitLines,
+      `Friday was treated as ${a.relaxed ? "RELAXED" : "STRICT"} (Mon–Thu: ${r0(a.calories)} kcal ` +
+        `vs a ${r0(a.calorieBudget)} kcal budget, ${r0(a.protein)}g protein vs a ` +
+        `${r0(a.proteinTarget)}g target over ${a.loggedDays} logged days).`,
+    ].join("\n");
+  }
+
   const biggest = [...stats.days]
     .filter((d) => d.logged)
     .sort((a, b) => b.calories - a.calories)
@@ -96,6 +124,7 @@ function statsToPrompt(stats: WeeklyStats, goals: Goals): string {
     "",
     "Current DAILY goals (floor/ceiling):",
     goalLines,
+    splitBlock,
     "",
     "Highest-calorie days:",
     biggest,
@@ -125,7 +154,11 @@ export async function generateWeeklyReview(args: {
   }
 
   try {
-    const [logs, goals] = await Promise.all([cachedLogs(), cachedGoals()]);
+    const [logs, goals, settings] = await Promise.all([
+      cachedLogs(),
+      cachedGoals(),
+      cachedSettings(),
+    ]);
     const stats = buildWeeklyStats(logs, weekStart, goals, tz);
 
     if (stats.loggedDays === 0) {
@@ -171,7 +204,7 @@ export async function generateWeeklyReview(args: {
         },
         {
           role: "user",
-          content: `${continuity}\n\nHere is the week's data:\n\n${statsToPrompt(stats, goals)}`,
+          content: `${continuity}\n\nHere is the week's data:\n\n${statsToPrompt(stats, goals, settings.weekSplit)}`,
         },
       ],
     });

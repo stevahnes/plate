@@ -4,12 +4,12 @@ import { act, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 
 vi.mock("@/lib/data", () => ({
-  loadHome: vi.fn(async () => ({ logs: [], goals: null, workouts: [], review: null, activeFocus: null, configured: true, error: null })),
-  loadData: vi.fn(async () => ({ logs: [], goals: {}, configured: true, error: null })),
-  loadDataSince: vi.fn(async () => ({ logs: [], goals: {}, configured: true, error: null })),
+  loadHome: vi.fn(async () => ({ logs: [], goals: null, weekSplit: { enabled: false, weekendBoostPct: 20, calorieThresholdPct: 100, proteinThresholdPct: 95, minLoggedDays: 4 }, workouts: [], review: null, activeFocus: null, configured: true, error: null })),
+  loadData: vi.fn(async () => ({ logs: [], goals: {}, weekSplit: { enabled: false, weekendBoostPct: 20, calorieThresholdPct: 100, proteinThresholdPct: 95, minLoggedDays: 4 }, configured: true, error: null })),
+  loadDataSince: vi.fn(async () => ({ logs: [], goals: {}, weekSplit: { enabled: false, weekendBoostPct: 20, calorieThresholdPct: 100, proteinThresholdPct: 95, minLoggedDays: 4 }, configured: true, error: null })),
   loadWeekly: vi.fn(async () => ({ goals: {}, reviews: [], configured: true, error: null })),
-  loadSettings: vi.fn(async () => ({ activeFocus: null })),
-  loadGoals: vi.fn(async () => ({ goals: {}, configured: true, error: null })),
+  loadSettings: vi.fn(async () => ({ activeFocus: null, weekSplit: { enabled: false, weekendBoostPct: 20, calorieThresholdPct: 100, proteinThresholdPct: 95, minLoggedDays: 4 } })),
+  loadGoals: vi.fn(async () => ({ goals: {}, weekSplit: { enabled: false, weekendBoostPct: 20, calorieThresholdPct: 100, proteinThresholdPct: 95, minLoggedDays: 4 }, configured: true, error: null })),
   loadSavedFoods: vi.fn(async () => ({ foods: [], configured: true, error: null })),
   TRENDS_WINDOW_DAYS: 35,
 }));
@@ -33,6 +33,7 @@ vi.mock("@/components/client-only", () => ({ ClientOnly: () => null, useIsClient
 vi.mock("@/components/trends/trend-charts", () => ({ TrendCharts: () => null }));
 vi.mock("@/components/weekly/weekly-review", () => ({ WeeklyReviewView: () => null, ReviewSkeleton: () => null }));
 vi.mock("@/components/goals/goals-form", () => ({ GoalsForm: () => null }));
+vi.mock("@/components/goals/week-split-form", () => ({ WeekSplitForm: () => null }));
 vi.mock("@/components/foods/saved-food-form", () => ({ SavedFoodForm: () => null }));
 vi.mock("@/components/foods/delete-food-button", () => ({ DeleteFoodButton: () => null }));
 vi.mock("@/components/macro-pills", () => ({ MacroPills: () => null }));

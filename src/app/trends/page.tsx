@@ -41,7 +41,7 @@ async function TrendsErrorBanner() {
 }
 
 async function TrendsSection() {
-  const { logs, goals, configured, error } = await loadDataSince(TRENDS_WINDOW_DAYS);
+  const { logs, goals, weekSplit, configured, error } = await loadDataSince(TRENDS_WINDOW_DAYS);
   const hasData = logs.length > 0;
 
   if (!hasData && configured && !error) {
@@ -56,7 +56,7 @@ async function TrendsSection() {
   // chart set — including the averages rendered as text — resolves on the client.
   return (
     <ClientOnly fallback={<TrendChartsSkeleton />}>
-      <TrendCharts logs={logs} goals={goals} />
+      <TrendCharts logs={logs} goals={goals} weekSplit={weekSplit} />
     </ClientOnly>
   );
 }

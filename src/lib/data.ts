@@ -12,11 +12,13 @@ import { addDaysKey, dayKeyForLog } from "./weekly";
 import { toDateKey } from "./utils";
 import {
   DEFAULT_GOALS,
+  DEFAULT_WEEK_SPLIT,
   type Goals,
   type MealLog,
   type SavedFood,
   type WeeklyFocusMetric,
   type WeeklyReview,
+  type WeekSplitPolicy,
   type Workout,
 } from "./types";
 
@@ -29,6 +31,8 @@ function toErrorMessage(err: unknown): string {
 export interface LoadedData {
   logs: MealLog[];
   goals: Goals;
+  /** The weekday/weekend split policy — `enabled: false` means base goals apply. */
+  weekSplit: WeekSplitPolicy;
   configured: boolean;
   error: string | null;
 }
@@ -40,14 +44,30 @@ export interface LoadedData {
  */
 export async function loadData(): Promise<LoadedData> {
   if (!isSheetsConfigured()) {
-    return { logs: [], goals: DEFAULT_GOALS, configured: false, error: null };
+    return {
+      logs: [],
+      goals: DEFAULT_GOALS,
+      weekSplit: DEFAULT_WEEK_SPLIT,
+      configured: false,
+      error: null,
+    };
   }
   try {
-    const [logs, goals] = await Promise.all([cachedLogs(), cachedGoals()]);
-    return { logs, goals, configured: true, error: null };
+    const [logs, goals, settings] = await Promise.all([
+      cachedLogs(),
+      cachedGoals(),
+      cachedSettings(),
+    ]);
+    return { logs, goals, weekSplit: settings.weekSplit, configured: true, error: null };
   } catch (err) {
     console.error("loadData failed", err);
-    return { logs: [], goals: DEFAULT_GOALS, configured: true, error: toErrorMessage(err) };
+    return {
+      logs: [],
+      goals: DEFAULT_GOALS,
+      weekSplit: DEFAULT_WEEK_SPLIT,
+      configured: true,
+      error: toErrorMessage(err),
+    };
   }
 }
 
@@ -70,18 +90,27 @@ export async function loadLogs(): Promise<LoadedLogs> {
 
 export interface LoadedGoals {
   goals: Goals;
+  weekSplit: WeekSplitPolicy;
   configured: boolean;
   error: string | null;
 }
 
 /** Cached goals only — for pages that don't need logs (e.g. the goals form). */
 export async function loadGoals(): Promise<LoadedGoals> {
-  if (!isSheetsConfigured()) return { goals: DEFAULT_GOALS, configured: false, error: null };
+  if (!isSheetsConfigured()) {
+    return { goals: DEFAULT_GOALS, weekSplit: DEFAULT_WEEK_SPLIT, configured: false, error: null };
+  }
   try {
-    return { goals: await cachedGoals(), configured: true, error: null };
+    const [goals, settings] = await Promise.all([cachedGoals(), cachedSettings()]);
+    return { goals, weekSplit: settings.weekSplit, configured: true, error: null };
   } catch (err) {
     console.error("loadGoals failed", err);
-    return { goals: DEFAULT_GOALS, configured: true, error: toErrorMessage(err) };
+    return {
+      goals: DEFAULT_GOALS,
+      weekSplit: DEFAULT_WEEK_SPLIT,
+      configured: true,
+      error: toErrorMessage(err),
+    };
   }
 }
 
@@ -137,21 +166,23 @@ export async function loadLatestReview(): Promise<WeeklyReview | null> {
 export interface LoadedSettings {
   /** The live tracked focus, or null if none set yet (caller falls back to the latest review). */
   activeFocus: WeeklyFocusMetric | null;
+  weekSplit: WeekSplitPolicy;
 }
 
-/** The live weekly plan (the active focus), with safe defaults. */
+/** The live weekly plan (focus + split policy), with safe defaults. */
 export async function loadSettings(): Promise<LoadedSettings> {
   if (!isSheetsConfigured()) {
-    return { activeFocus: null };
+    return { activeFocus: null, weekSplit: DEFAULT_WEEK_SPLIT };
   }
   try {
     const s = await cachedSettings();
     return {
       activeFocus: s.activeFocus,
+      weekSplit: s.weekSplit,
     };
   } catch (err) {
     console.error("loadSettings failed", err);
-    return { activeFocus: null };
+    return { activeFocus: null, weekSplit: DEFAULT_WEEK_SPLIT };
   }
 }
 
@@ -202,13 +233,14 @@ export function logsWithinDays(logs: MealLog[], days: number): MealLog[] {
 
 /** Windowed logs + goals for pages that don't need the full history (e.g. trends). */
 export async function loadDataSince(days: number): Promise<LoadedData> {
-  const { logs, goals, configured, error } = await loadData();
-  return { logs: logsWithinDays(logs, days), goals, configured, error };
+  const { logs, goals, weekSplit, configured, error } = await loadData();
+  return { logs: logsWithinDays(logs, days), goals, weekSplit, configured, error };
 }
 
 export interface LoadedHome {
   logs: MealLog[];
   goals: Goals;
+  weekSplit: WeekSplitPolicy;
   workouts: Workout[];
   review: WeeklyReview | null;
   activeFocus: WeeklyFocusMetric | null;
@@ -247,6 +279,7 @@ export async function loadHome(): Promise<LoadedHome> {
     return {
       logs: [],
       goals: DEFAULT_GOALS,
+      weekSplit: DEFAULT_WEEK_SPLIT,
       workouts: [],
       review: null,
       activeFocus: null,
@@ -269,15 +302,15 @@ export async function loadHome(): Promise<LoadedHome> {
   const goals = settled<Goals>(goalsResult, DEFAULT_GOALS, "goals");
   const workouts = settled<Workout[]>(workoutsResult, [], "workouts");
   const reviews = settled<WeeklyReview[]>(reviewsResult, [], "weekly reviews");
-  const settings = settled<{ activeFocus: WeeklyFocusMetric | null }>(
-    settingsResult,
-    { activeFocus: null },
-    "settings",
-  );
+  const settings = settled<{
+    activeFocus: WeeklyFocusMetric | null;
+    weekSplit: WeekSplitPolicy;
+  }>(settingsResult, { activeFocus: null, weekSplit: DEFAULT_WEEK_SPLIT }, "settings");
 
   return {
     logs: logsWithinDays(logs.value, HOME_WINDOW_DAYS),
     goals: goals.value,
+    weekSplit: settings.value.weekSplit,
     workouts: workouts.value,
     review: reviews.value[0] ?? null,
     activeFocus: settings.value.activeFocus,

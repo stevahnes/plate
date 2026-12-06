@@ -11,7 +11,13 @@ vi.mock("@/components/dashboard/log-workout", () => ({
 import { CoachWidget } from "./dashboard/coach-widget";
 import { WeeklyFocusWidget } from "./dashboard/weekly-focus-widget";
 import { PrioritiesPanel, PrioritiesSkeleton } from "./dashboard/priorities-panel";
-import { DEFAULT_GOALS, type MealLog, type WeeklyReview, type Workout } from "@/lib/types";
+import {
+  DEFAULT_GOALS,
+  DEFAULT_WEEK_SPLIT,
+  type MealLog,
+  type WeeklyReview,
+  type Workout,
+} from "@/lib/types";
 import { toDateKey } from "@/lib/utils";
 import { getStageCoaching } from "@/app/actions/coach";
 
@@ -68,7 +74,7 @@ describe("PrioritiesPanel", () => {
 
   it("renders with no meals logged today", () => {
     localStorage.setItem("home-panel-view", "today");
-    render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
+    render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     expect(screen.getByText(/Nothing logged yet today/)).toBeTruthy();
   });
 
@@ -76,7 +82,7 @@ describe("PrioritiesPanel", () => {
   // suite only ever asserted the empty state.
   it("shows the day's progress when a meal is logged today", () => {
     localStorage.setItem("home-panel-view", "today");
-    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} workouts={[]} />);
+    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
 
     expect(screen.queryByText(/Nothing logged yet today/)).toBeNull();
     expect(screen.getByText("Eaten")).toBeTruthy();
@@ -91,6 +97,7 @@ describe("PrioritiesPanel", () => {
       <PrioritiesPanel
         logs={[mealLog({ timestamp: "", date: toDateKey() })]}
         goals={DEFAULT_GOALS}
+        weekSplit={DEFAULT_WEEK_SPLIT}
         workouts={[]}
       />,
     );
@@ -107,6 +114,7 @@ describe("PrioritiesPanel", () => {
       <PrioritiesPanel
         logs={[mealLog({ timestamp: yesterday.toISOString(), date: toDateKey(yesterday) })]}
         goals={DEFAULT_GOALS}
+        weekSplit={DEFAULT_WEEK_SPLIT}
         workouts={[]}
       />,
     );
@@ -118,7 +126,7 @@ describe("PrioritiesPanel", () => {
   it("reports a failed read instead of claiming nothing was logged", () => {
     localStorage.setItem("home-panel-view", "today");
     render(
-      <PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} logsUnavailable />,
+      <PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} logsUnavailable />,
     );
 
     expect(screen.queryByText(/Nothing logged yet today/)).toBeNull();
@@ -142,6 +150,7 @@ describe("PrioritiesPanel", () => {
       <PrioritiesPanel
         logs={[]}
         goals={DEFAULT_GOALS}
+        weekSplit={DEFAULT_WEEK_SPLIT}
         workouts={[workout]}
         logsUnavailable
       />,
@@ -153,7 +162,7 @@ describe("PrioritiesPanel", () => {
 
   it("does ask the coach once the day is known", () => {
     localStorage.setItem("home-panel-view", "today");
-    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} workouts={[]} />);
+    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     expect(getStageCoaching).toHaveBeenCalled();
   });
 
@@ -161,7 +170,7 @@ describe("PrioritiesPanel", () => {
   // have everything it needs from it.
   it("renders the 'This week' pacing view", () => {
     localStorage.setItem("home-panel-view", "week");
-    const { container } = render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
+    const { container } = render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     expect(container.innerHTML.length).toBeGreaterThan(0);
   });
 
@@ -172,14 +181,14 @@ describe("PrioritiesPanel", () => {
       d.setDate(d.getDate() - n);
       return mealLog({ id: `w${n}`, timestamp: d.toISOString(), date: toDateKey(d) });
     });
-    render(<PrioritiesPanel logs={week} goals={DEFAULT_GOALS} workouts={[]} />);
+    render(<PrioritiesPanel logs={week} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     expect(screen.getByText(/kcal (left|over) today|Logged so far today/)).toBeTruthy();
   });
 
   it("defaults to the week view late in the day", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 4, 22, 0, 0) });
     try {
-      render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
+      render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
       expect(screen.getByText("Open log")).toBeTruthy();
     } finally {
       vi.useRealTimers();
@@ -188,7 +197,7 @@ describe("PrioritiesPanel", () => {
 
   it("switches to the week view and remembers it", () => {
     localStorage.setItem("home-panel-view", "today");
-    render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[]} />);
+    render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "This week" }));
     expect(localStorage.getItem("home-panel-view")).toBe("week");
     expect(screen.getByText("Open log")).toBeTruthy();
@@ -199,7 +208,7 @@ describe("PrioritiesPanel", () => {
     const now = Date.now();
     const earlier = mealLog({ id: "a", timestamp: new Date(now - 2 * 3600e3).toISOString() });
     const later = mealLog({ id: "b", timestamp: new Date(now).toISOString() });
-    render(<PrioritiesPanel logs={[later, earlier]} goals={DEFAULT_GOALS} workouts={[]} />);
+    render(<PrioritiesPanel logs={[later, earlier]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     expect(getStageCoaching).toHaveBeenCalledWith(
       expect.objectContaining({ trigger: expect.objectContaining({ eventIso: later.timestamp }) }),
     );
@@ -210,7 +219,7 @@ describe("PrioritiesPanel", () => {
     const now = Date.now();
     const w1: Workout = { id: "w1", timestamp: new Date(now - 2 * 3600e3).toISOString(), date: toDateKey(), type: "Run", note: "" };
     const w2: Workout = { id: "w2", timestamp: new Date(now).toISOString(), date: toDateKey(), type: "Yoga", note: "" };
-    render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} workouts={[w2, w1]} />);
+    render(<PrioritiesPanel logs={[]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[w2, w1]} />);
     expect(getStageCoaching).toHaveBeenCalledWith(
       expect.objectContaining({ trigger: expect.objectContaining({ kind: "workout", workoutType: "Yoga" }) }),
     );
@@ -219,21 +228,21 @@ describe("PrioritiesPanel", () => {
   it("degrades when the nudge fetch fails", async () => {
     localStorage.setItem("home-panel-view", "today");
     vi.mocked(getStageCoaching).mockRejectedValueOnce(new Error("boom"));
-    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} workouts={[]} />);
+    render(<PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     await waitFor(() => expect(screen.queryByText(/Coaching…/)).toBeNull());
   });
 
   it("shows 'Logged so far today' without a calorie ceiling", () => {
     localStorage.setItem("home-panel-view", "week");
     const goals = { ...DEFAULT_GOALS, calories: { min: 0, max: 0 } };
-    render(<PrioritiesPanel logs={[mealLog()]} goals={goals} workouts={[]} />);
+    render(<PrioritiesPanel logs={[mealLog()]} goals={goals} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     expect(screen.getByText(/Logged so far today/)).toBeTruthy();
   });
 
   it("shows over-ceiling today in the week view", () => {
     localStorage.setItem("home-panel-view", "week");
     const goals = { ...DEFAULT_GOALS, calories: { min: 0, max: 200 } };
-    render(<PrioritiesPanel logs={[mealLog({ calories: 620 })]} goals={goals} workouts={[]} />);
+    render(<PrioritiesPanel logs={[mealLog({ calories: 620 })]} goals={goals} weekSplit={DEFAULT_WEEK_SPLIT} workouts={[]} />);
     expect(screen.getByText(/kcal over today/)).toBeTruthy();
   });
 });
@@ -288,5 +297,64 @@ describe("CoachWidget interaction", () => {
     fireEvent.click(screen.getByLabelText("Ask the coach"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     vi.unstubAllGlobals();
+  });
+});
+describe("PrioritiesPanel under the weekday/weekend split", () => {
+  const ON = { ...DEFAULT_WEEK_SPLIT, enabled: true };
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("shows no plan badge when the split is off", () => {
+    localStorage.setItem("home-panel-view", "today");
+    render(
+      <PrioritiesPanel
+        logs={[mealLog()]}
+        goals={DEFAULT_GOALS}
+        weekSplit={DEFAULT_WEEK_SPLIT}
+        workouts={[]}
+      />,
+    );
+    expect(screen.queryByText(/strict|relaxed/)).toBeNull();
+  });
+
+  it("badges today with the half of the week it belongs to", () => {
+    localStorage.setItem("home-panel-view", "today");
+    render(
+      <PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} weekSplit={ON} workouts={[]} />,
+    );
+    // Whichever day the suite runs on, exactly one verdict must be shown.
+    const badges = screen.getAllByText(/^(Weekday · strict|Weekend · relaxed|Friday · (strict|relaxed))$/);
+    expect(badges).toHaveLength(1);
+  });
+
+  it("judges today's ring against the split target, not the base", () => {
+    localStorage.setItem("home-panel-view", "today");
+    // 2,150 kcal: inside the 2,200 base ceiling, outside the 2,081 weekday one.
+    render(
+      <PrioritiesPanel
+        logs={[mealLog({ calories: 2150 })]}
+        goals={DEFAULT_GOALS}
+        weekSplit={ON}
+        workouts={[]}
+      />,
+    );
+    const isWeekday = screen.queryByText("Weekday · strict") !== null;
+    if (isWeekday) {
+      expect(screen.getByText("69 kcal over")).toBeTruthy();
+    } else {
+      // A weekend/relaxed Friday band tops out at 2,497, so 2,150 is in range.
+      expect(screen.queryByText(/kcal over/)).toBeNull();
+    }
+  });
+
+  it("badges the week view's today strip too", () => {
+    localStorage.setItem("home-panel-view", "week");
+    render(
+      <PrioritiesPanel logs={[mealLog()]} goals={DEFAULT_GOALS} weekSplit={ON} workouts={[]} />,
+    );
+    const badges = screen.getAllByText(/^(Weekday · strict|Weekend · relaxed|Friday · (strict|relaxed))$/);
+    expect(badges).toHaveLength(1);
   });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MealLog } from "./types";
+import { DEFAULT_WEEK_SPLIT, type MealLog } from "./types";
 
 // A stable fake Sheets client that `googleapis.google.sheets()` returns.
 const mockSheets = {
@@ -200,6 +200,74 @@ describe("saveSettings", () => {
   });
 });
 
+describe("Settings — week split policy column", () => {
+  it("parses a stored policy out of the third column", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: {
+        values: [
+          [
+            "2026-12-07",
+            "null",
+            '{"enabled":true,"weekendBoostPct":25,"calorieThresholdPct":100,"proteinThresholdPct":90,"minLoggedDays":4}',
+          ],
+        ],
+      },
+    });
+    const s = await load();
+    const settings = await s.getSettings();
+    expect(settings.weekSplit).toEqual({
+      enabled: true,
+      weekendBoostPct: 25,
+      calorieThresholdPct: 100,
+      proteinThresholdPct: 90,
+      minLoggedDays: 4,
+    });
+  });
+
+  // The legacy two-column row: the policy cell simply isn't there.
+  it("defaults the policy for a row written before the column existed", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: { values: [["2026-12-07", "null"]] },
+    });
+    const s = await load();
+    expect((await s.getSettings()).weekSplit).toEqual(DEFAULT_WEEK_SPLIT);
+  });
+
+  it("clamps a hand-edited policy cell on read", async () => {
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: {
+        values: [["2026-12-07", "null", '{"enabled":true,"weekendBoostPct":9000}']],
+      },
+    });
+    const s = await load();
+    const split = (await s.getSettings()).weekSplit;
+    expect(split.weekendBoostPct).toBe(100);
+    expect(split.minLoggedDays).toBe(DEFAULT_WEEK_SPLIT.minLoggedDays);
+  });
+
+  it("writes the policy as the third column and leaves the focus alone", async () => {
+    mockSheets.spreadsheets.get.mockResolvedValue({
+      data: { sheets: [{ properties: { title: "Settings", sheetId: 1 } }] },
+    });
+    const focus = { type: "none", target: 0, direction: "around", unit: "", label: "" };
+    mockSheets.spreadsheets.values.get.mockResolvedValue({
+      data: { values: [["2026-12-01", JSON.stringify(focus)]] },
+    });
+    mockSheets.spreadsheets.values.update.mockResolvedValue({ data: {} });
+
+    const s = await load();
+    await s.saveSettings({ weekSplit: { ...DEFAULT_WEEK_SPLIT, enabled: true } });
+
+    const write = mockSheets.spreadsheets.values.update.mock.calls.find(
+      (c: unknown[]) => (c[0] as { range?: string } | undefined)?.range === "Settings!A2:C2",
+    );
+    expect(write).toBeTruthy();
+    const row = (write as [{ requestBody: { values: string[][] } }])[0].requestBody.values[0];
+    expect(JSON.parse(row[1])).toEqual(focus); // focus preserved
+    expect(JSON.parse(row[2]).enabled).toBe(true); // policy written
+  });
+});
+
 describe("getWeeklyReviews", () => {
   it("returns [] on a missing tab", async () => {
     mockSheets.spreadsheets.values.get.mockRejectedValue(missingRange);
@@ -315,7 +383,10 @@ describe("getSettings / saveSettings merge", () => {
   it("returns null activeFocus on a missing tab and parses a row", async () => {
     mockSheets.spreadsheets.values.get.mockRejectedValueOnce(missingRange);
     const s = await load();
-    await expect(s.getSettings()).resolves.toEqual({ activeFocus: null });
+    await expect(s.getSettings()).resolves.toEqual({
+      activeFocus: null,
+      weekSplit: DEFAULT_WEEK_SPLIT,
+    });
 
     mockSheets.spreadsheets.values.get.mockResolvedValue({
       data: { values: [["2026-12-03", '{"type":"none","target":0,"direction":"around","unit":"","label":""}']] },
@@ -487,7 +558,10 @@ describe("unconfigured fast paths", () => {
     expect(await s.getSavedFoods()).toEqual([]);
     expect((await s.getActiveGoals()).protein_g.min).toBe(140); // DEFAULT_GOALS
     expect(await s.getWeeklyReviews()).toEqual([]);
-    expect(await s.getSettings()).toEqual({ activeFocus: null });
+    expect(await s.getSettings()).toEqual({
+      activeFocus: null,
+      weekSplit: DEFAULT_WEEK_SPLIT,
+    });
 
     await s.appendUsage({
       timestamp: "t", date: "d", action: "coach", model: "m", reasoning_effort: "low",

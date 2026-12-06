@@ -23,18 +23,28 @@ import type { GoalRange } from "@/lib/types";
  * the ceiling (for `ceiling` macros) or the floor (for `floor` macros). Colors,
  * labels, units and the data key all come from the macro's `MACROS` metadata, so
  * every per-macro chart stays in sync with the single source of truth.
+ *
+ * `relaxedRange` draws a second, weekend line for macros that split — without it
+ * a weekend reading would be measured against the weekday bound it was never
+ * held to. Omit it when the macro is held every day (the floors) or the split is
+ * off, and the chart renders a single line exactly as before.
  */
 export function MacroAreaChart({
   data,
   macro,
   range,
+  relaxedRange,
 }: {
   data: DailyTotals[];
   macro: MacroMeta;
   range: GoalRange;
+  relaxedRange?: GoalRange;
 }) {
   const gradientId = `fill-${macro.key}`;
-  const bound = macro.kind === "floor" ? range.min : range.max;
+  const boundOf = (r: GoalRange) => (macro.kind === "floor" ? r.min : r.max);
+  const bound = boundOf(range);
+  const relaxedBound = relaxedRange ? boundOf(relaxedRange) : 0;
+  const split = relaxedBound > 0 && relaxedBound !== bound;
   const boundLabel = macro.kind === "floor" ? "Floor" : "Ceiling";
 
   return (
@@ -66,7 +76,21 @@ export function MacroAreaChart({
                     stroke={macro.color}
                     strokeDasharray="5 5"
                     label={{
-                      value: boundLabel,
+                      value: split ? `Mon–Thu ${boundLabel.toLowerCase()}` : boundLabel,
+                      position: "right",
+                      fontSize: 10,
+                      fill: "var(--muted-foreground)",
+                    }}
+                  />
+                )}
+                {split && (
+                  <ReferenceLine
+                    y={relaxedBound}
+                    stroke={macro.color}
+                    strokeDasharray="5 5"
+                    strokeOpacity={0.6}
+                    label={{
+                      value: `Sat–Sun ${boundLabel.toLowerCase()}`,
                       position: "right",
                       fontSize: 10,
                       fill: "var(--muted-foreground)",

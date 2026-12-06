@@ -2,6 +2,7 @@ import "server-only";
 import { google, sheets_v4 } from "googleapis";
 import {
   DEFAULT_GOALS,
+  DEFAULT_WEEK_SPLIT,
   type GoalRange,
   type Goals,
   type MacroKey,
@@ -14,8 +15,10 @@ import {
   type Workout,
   type WorkoutType,
   type CoachFeedback,
+  type WeekSplitPolicy,
 } from "./types";
 import { MACROS, type GoalKind } from "./macros";
+import { normalizeWeekSplit } from "./week-plan";
 
 const LOGS_SHEET = "Logs";
 const GOALS_SHEET = "Goals";
@@ -127,8 +130,13 @@ const WEEKLY_REVIEWS_HEADER = [
   "body_json",
 ];
 
-/** Single-row document holding the live "weekly plan" (the active focus). */
-const SETTINGS_HEADER = ["updated_at", "active_focus_json"];
+/**
+ * Single-row document holding the live "weekly plan": the active focus plus the
+ * weekday/weekend split policy. `week_split_json` was appended later — an older
+ * two-column sheet migrates on the next write, since `ensureHeader` rewrites row
+ * 1 whenever the stored header is a shorter prefix of this one.
+ */
+const SETTINGS_HEADER = ["updated_at", "active_focus_json", "week_split_json"];
 
 /** True when the service account + spreadsheet env vars are present. */
 export function isSheetsConfigured(): boolean {
@@ -1003,26 +1011,35 @@ async function ensureWeeklyReviewsTab(sheets: sheets_v4.Sheets): Promise<void> {
 
 export interface StoredSettings {
   activeFocus: WeeklyFocusMetric | null;
+  weekSplit: WeekSplitPolicy;
 }
 
-/** Reads the single-row Settings document. Missing tab/row → nulls. */
+/** The "nothing stored yet" document — no focus, split off. */
+function emptySettings(): StoredSettings {
+  return { activeFocus: null, weekSplit: { ...DEFAULT_WEEK_SPLIT } };
+}
+
+/** Reads the single-row Settings document. Missing tab/row → defaults. */
 export async function getSettings(): Promise<StoredSettings> {
-  if (!isSheetsConfigured()) return { activeFocus: null };
+  if (!isSheetsConfigured()) return emptySettings();
   const sheets = getClient();
   let row: unknown[] | undefined;
   try {
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId(),
-      range: `${SETTINGS_SHEET}!A2:B2`,
+      range: `${SETTINGS_SHEET}!A2:C2`,
     });
     row = (res.data.values ?? [])[0];
   } catch (err) {
-    if (isMissingRangeError(err)) return { activeFocus: null };
+    if (isMissingRangeError(err)) return emptySettings();
     throw err;
   }
-  if (!row) return { activeFocus: null };
+  if (!row) return emptySettings();
   return {
     activeFocus: parseJson(row[1], null as WeeklyFocusMetric | null),
+    // `normalizeWeekSplit` also covers the legacy two-column row, where this
+    // cell is simply absent, and any hand-edited nonsense in it.
+    weekSplit: normalizeWeekSplit(parseJson(row[2], null)),
   };
 }
 
@@ -1055,6 +1072,7 @@ let settingsWriteChain: Promise<unknown> = Promise.resolve();
 /** Upserts the single Settings row, merging the given fields over what's stored. */
 export async function saveSettings(partial: {
   activeFocus?: WeeklyFocusMetric | null;
+  weekSplit?: WeekSplitPolicy;
 }): Promise<void> {
   const sheets = getClient();
   await ensureSettingsTab(sheets);
@@ -1063,12 +1081,22 @@ export async function saveSettings(partial: {
     const current = await getSettings();
     const activeFocus =
       partial.activeFocus !== undefined ? partial.activeFocus : current.activeFocus;
+    const weekSplit =
+      partial.weekSplit !== undefined
+        ? normalizeWeekSplit(partial.weekSplit)
+        : current.weekSplit;
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId(),
-      range: `${SETTINGS_SHEET}!A2:B2`,
+      range: `${SETTINGS_SHEET}!A2:C2`,
       valueInputOption: "RAW",
       requestBody: {
-        values: [[new Date().toISOString(), JSON.stringify(activeFocus ?? null)]],
+        values: [
+          [
+            new Date().toISOString(),
+            JSON.stringify(activeFocus ?? null),
+            JSON.stringify(weekSplit),
+          ],
+        ],
       },
     });
   };

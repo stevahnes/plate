@@ -12,7 +12,9 @@ import { DeleteButton } from "@/components/log/delete-button";
 import { MEAL_TYPE_META } from "@/lib/meal-types";
 import { MACROS } from "@/lib/macros";
 import { logsOnLocalDay, sumTotals } from "@/lib/nutrition";
-import { MEAL_TYPES, type Goals, type MealLog } from "@/lib/types";
+import { weekPlanForDay } from "@/lib/week-plan";
+import { WeekPlanBadge } from "@/components/week-plan-badge";
+import { MEAL_TYPES, type Goals, type MealLog, type WeekSplitPolicy } from "@/lib/types";
 import { formatLocalTime, formatNumber, toDateKey } from "@/lib/utils";
 
 /**
@@ -23,18 +25,21 @@ import { formatLocalTime, formatNumber, toDateKey } from "@/lib/utils";
 export function DayLog({
   logs,
   goals,
+  weekSplit,
   isEditor,
   dateParam,
 }: {
   logs: MealLog[];
   goals: Goals;
+  /** Weekday/weekend split policy — resolves which targets this day is judged against. */
+  weekSplit: WeekSplitPolicy;
   isEditor: boolean;
   dateParam?: string;
 }) {
   const activeDate =
     dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : toDateKey();
 
-  const { dayLogs, totals, grouped } = useMemo(() => {
+  const { dayLogs, totals, grouped, plan } = useMemo(() => {
     const dayLogs = logsOnLocalDay(logs, activeDate);
     const totals = sumTotals(dayLogs);
     const grouped = MEAL_TYPES.map((type) => ({
@@ -43,8 +48,17 @@ export function DayLog({
         .filter((l) => l.meal_type === type)
         .sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1)),
     })).filter((g) => g.items.length > 0);
-    return { dayLogs, totals, grouped };
-  }, [logs, activeDate]);
+    // Judged against the day being *viewed*, not today — so paging back to a past
+    // Saturday shows the relaxed targets that actually applied to it.
+    const plan = weekPlanForDay({
+      dayKey: activeDate,
+      base: goals,
+      policy: weekSplit,
+      logs,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    return { dayLogs, totals, grouped, plan };
+  }, [logs, activeDate, goals, weekSplit]);
 
   const addHref = `/add?from=${encodeURIComponent(`/log?date=${activeDate}`)}`;
   const calorieMacro = MACROS[0];
@@ -55,12 +69,18 @@ export function DayLog({
       <Card>
         <CardContent className="space-y-4 p-4">
           <DateNav date={activeDate} />
+          {plan.label && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <WeekPlanBadge plan={plan} />
+              <span className="text-xs text-muted-foreground">{plan.caption}</span>
+            </div>
+          )}
           {dayLogs.length > 0 && (
             <div className="grid gap-5 border-t pt-4 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-6">
               <div className="flex justify-center">
                 <MacroRing
                   value={totals.calories}
-                  range={goals.calories}
+                  range={plan.goals.calories}
                   label="Eaten"
                   unit={calorieMacro.unit}
                   color={calorieMacro.color}
@@ -73,7 +93,7 @@ export function DayLog({
                   <MacroBar
                     key={m.key}
                     value={totals[m.key]}
-                    range={goals[m.key]}
+                    range={plan.goals[m.key]}
                     label={m.label}
                     unit={m.unit}
                     color={m.color}

@@ -30,7 +30,7 @@ export default async function HomePage() {
 
 /** Loads everything the dashboard needs once (item 8), then renders the widgets. */
 async function HomeContent() {
-  const { logs, goals, workouts, review, activeFocus, logsUnavailable, error } =
+  const { logs, goals, weekSplit, workouts, review, activeFocus, logsUnavailable, error } =
     await loadHome();
   return (
     <>
@@ -39,6 +39,7 @@ async function HomeContent() {
         <PrioritiesPanel
           logs={logs}
           goals={goals}
+          weekSplit={weekSplit}
           workouts={workouts}
           logsUnavailable={logsUnavailable}
         />

@@ -10,7 +10,7 @@ import { DeleteButton } from "./log/delete-button";
 import { DayLog, DayLogSkeleton } from "./log/day-log";
 import { removeLog } from "@/app/actions/meals";
 import { useRouter } from "next/navigation";
-import { DEFAULT_GOALS, type MealLog } from "@/lib/types";
+import { DEFAULT_GOALS, DEFAULT_WEEK_SPLIT, type MealLog } from "@/lib/types";
 import { toDateKey } from "@/lib/utils";
 
 const log: MealLog = {
@@ -91,13 +91,13 @@ describe("DeleteButton", () => {
 
 describe("DayLog", () => {
   it("renders the day's meals grouped by type", () => {
-    render(<DayLog logs={[log]} goals={DEFAULT_GOALS} isEditor={true} dateParam={toDateKey()} />);
+    render(<DayLog logs={[log]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} isEditor={true} dateParam={toDateKey()} />);
     expect(screen.getByText("Salad")).toBeTruthy();
     expect(screen.getByText("Lunch")).toBeTruthy();
   });
 
   it("shows an empty state with no meals", () => {
-    render(<DayLog logs={[]} goals={DEFAULT_GOALS} isEditor={false} dateParam={toDateKey()} />);
+    render(<DayLog logs={[]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} isEditor={false} dateParam={toDateKey()} />);
     expect(screen.getByText(/No meals logged/)).toBeTruthy();
   });
 
@@ -106,7 +106,7 @@ describe("DayLog", () => {
     const early: MealLog = { ...log, id: "l2", timestamp: new Date(now.getTime() - 2 * 3600e3).toISOString(), description: "Early lunch" };
     const late: MealLog = { ...log, id: "l3", timestamp: now.toISOString(), description: "Late lunch" };
     const { container } = render(
-      <DayLog logs={[late, early]} goals={DEFAULT_GOALS} isEditor={false} dateParam={toDateKey()} />,
+      <DayLog logs={[late, early]} goals={DEFAULT_GOALS} weekSplit={DEFAULT_WEEK_SPLIT} isEditor={false} dateParam={toDateKey()} />,
     );
     expect(container.textContent!.indexOf("Early lunch")).toBeLessThan(container.textContent!.indexOf("Late lunch"));
   });

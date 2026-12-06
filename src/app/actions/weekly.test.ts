@@ -23,6 +23,16 @@ vi.mock("@/lib/queries", () => ({
     { id: "l1", timestamp: "2026-11-30T12:00:00Z", date: "2026-11-30", meal_type: "Lunch", description: "Salad", calories: 500, protein_g: 30, carbs_g: 40, fats_g: 20, cholesterol_mg: 50, fibre_g: 5, location: "" },
   ]),
   cachedWeeklyReviews: vi.fn(async () => []),
+  cachedSettings: vi.fn(async () => ({
+    activeFocus: null,
+    weekSplit: {
+      enabled: false,
+      weekendBoostPct: 20,
+      calorieThresholdPct: 100,
+      proteinThresholdPct: 95,
+      minLoggedDays: 4,
+    },
+  })),
   SHEETS_TAGS: { weeklyReviews: "sheets:weekly-reviews", settings: "sheets:settings" },
 }));
 
@@ -30,7 +40,7 @@ import { generateWeeklyReview } from "./weekly";
 import { generateObject } from "ai";
 import { isAIConfigured } from "@/lib/ai";
 import { saveSettings, upsertWeeklyReview } from "@/lib/sheets";
-import { cachedLogs, cachedWeeklyReviews } from "@/lib/queries";
+import { cachedLogs, cachedSettings, cachedWeeklyReviews } from "@/lib/queries";
 import { getSessionRole } from "@/lib/auth";
 
 beforeEach(() => {
@@ -106,5 +116,57 @@ describe("generateWeeklyReview", () => {
       usage: {},
     } as never);
     expect((await generateWeeklyReview({ weekStart: "2026-11-30", tz: "UTC" })).ok).toBe(true);
+  });
+});
+describe("generateWeeklyReview — weekday/weekend split in the prompt", () => {
+  function reviewObject() {
+    return {
+      object: {
+        headline: "h", snippets: [], wins: [], watch_outs: [], note: "",
+        focus_headline: "f", focus_detail: "d", focus_metric: focusMetric,
+        proposed_goals: null, goals_rationale: "",
+      },
+      usage: {},
+    } as never;
+  }
+
+  /** The user message handed to the model on the last generateObject call. */
+  function userPrompt(): string {
+    const call = vi.mocked(generateObject).mock.calls.at(-1)![0] as unknown as {
+      messages: { role: string; content: string }[];
+    };
+    return call.messages.find((m) => m.role === "user")!.content;
+  }
+
+  it("says nothing about a split when it is off", async () => {
+    vi.mocked(generateObject).mockResolvedValueOnce(reviewObject());
+    await generateWeeklyReview({ weekStart: "2026-11-30", tz: "UTC" });
+    expect(userPrompt()).not.toContain("WEEKDAY/WEEKEND SPLIT");
+  });
+
+  it("spells out each day's real target and Friday's verdict when on", async () => {
+    vi.mocked(cachedSettings).mockResolvedValueOnce({
+      activeFocus: null,
+      weekSplit: {
+        enabled: true,
+        weekendBoostPct: 20,
+        calorieThresholdPct: 100,
+        proteinThresholdPct: 95,
+        minLoggedDays: 4,
+      },
+    } as never);
+    vi.mocked(generateObject).mockResolvedValueOnce(reviewObject());
+    await generateWeeklyReview({ weekStart: "2026-11-30", tz: "UTC" });
+
+    const prompt = userPrompt();
+    expect(prompt).toContain("WEEKDAY/WEEKEND SPLIT IS ACTIVE");
+    // Both columns, so the model judges a weekend day against the weekend bound.
+    expect(prompt).toContain("Mon–Thu 1,703–2,081 kcal | Sat–Sun 2,043–2,497 kcal");
+    // The guardrail against reading a planned weekend as a slip.
+    expect(prompt).toContain("PLANNED, not a");
+    expect(prompt).toContain("Protein and fibre floors are held every day.");
+    // Only the one mocked Mon-of-week log, so Friday cannot have been relaxed.
+    expect(prompt).toContain("Friday was treated as STRICT");
+    expect(prompt).toContain("vs a 8324 kcal budget");
   });
 });

@@ -17,12 +17,21 @@ vi.mock("./queries", () => ({
       cholesterol_mg: 50, fibre_g: 5, location: "",
     },
   ]),
-  cachedSettings: vi.fn(async () => ({ activeFocus: null })),
+  cachedSettings: vi.fn(async () => ({
+    activeFocus: null,
+    weekSplit: {
+      enabled: false,
+      weekendBoostPct: 20,
+      calorieThresholdPct: 100,
+      proteinThresholdPct: 95,
+      minLoggedDays: 4,
+    },
+  })),
   cachedWorkouts: vi.fn(async () => []),
 }));
 
 import { buildCoachContext, resolveTimeZone, timeContext, triggerContext } from "./coach-context";
-import { cachedGoals, cachedLogs, cachedWorkouts } from "./queries";
+import { cachedGoals, cachedLogs, cachedSettings, cachedWorkouts } from "./queries";
 import type { MealLog, Workout } from "./types";
 
 beforeEach(() => {
@@ -224,5 +233,66 @@ describe("buildCoachContext goal/workout summaries", () => {
     ]);
     const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-03T13:00:00Z" });
     expect(ctx.contextText.indexOf("Yoga")).toBeLessThan(ctx.contextText.indexOf("Run"));
+  });
+});
+
+describe("buildCoachContext under the weekday/weekend split", () => {
+  const SPLIT = {
+    enabled: true,
+    weekendBoostPct: 20,
+    calorieThresholdPct: 100,
+    proteinThresholdPct: 95,
+    minLoggedDays: 4,
+  };
+
+  it("says there is no split when it is off", async () => {
+    const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-03T12:00:00Z" });
+    expect(ctx.contextText).toContain("Week plan: no weekday/weekend split");
+  });
+
+  it("coaches a Saturday against the relaxed ceiling, not the base one", async () => {
+    vi.mocked(cachedSettings).mockResolvedValueOnce({
+      activeFocus: null,
+      weekSplit: SPLIT,
+    } as never);
+    // 2026-12-12 is a Saturday; the single mocked log is 500 kcal.
+    const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-12T12:00:00Z" });
+    expect(ctx.contextText).toContain("Weekend · relaxed");
+    expect(ctx.contextText).toContain("ceiling 2497");
+    // Headroom is measured against 2,497, not the 2,200 base.
+    expect(ctx.remaining.calories).toBe(2497);
+  });
+
+  it("coaches a Monday against the tightened ceiling", async () => {
+    vi.mocked(cachedSettings).mockResolvedValueOnce({
+      activeFocus: null,
+      weekSplit: SPLIT,
+    } as never);
+    // 2026-12-07 is a Monday, with nothing logged that day.
+    const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-07T12:00:00Z" });
+    expect(ctx.contextText).toContain("Weekday · strict");
+    expect(ctx.contextText).toContain("ceiling 2081");
+    expect(ctx.remaining.calories).toBe(2081);
+  });
+
+  it("tells the model the weekly budget is unchanged, so it won't quote the base", async () => {
+    vi.mocked(cachedSettings).mockResolvedValueOnce({
+      activeFocus: null,
+      weekSplit: SPLIT,
+    } as never);
+    const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-12T12:00:00Z" });
+    expect(ctx.contextText).toContain("weekly calorie budget is unchanged");
+    expect(ctx.contextText).toContain("Do not quote a different daily number");
+  });
+
+  it("explains a Friday verdict in the context block", async () => {
+    vi.mocked(cachedSettings).mockResolvedValueOnce({
+      activeFocus: null,
+      weekSplit: SPLIT,
+    } as never);
+    // Nothing is logged Mon–Thu of that week, so Friday must stay strict.
+    const ctx = await buildCoachContext({ tz: "UTC", nowIso: "2026-12-11T12:00:00Z" });
+    expect(ctx.contextText).toContain("Friday · strict");
+    expect(ctx.contextText).toContain("Only 0 of Mon–Thu logged");
   });
 });

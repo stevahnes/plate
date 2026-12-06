@@ -19,6 +19,7 @@ import { AUTH_COOKIE, getSessionRole } from "@/lib/auth";
 import { cachedGoals, cachedSettings, cachedWeeklyReviews, SHEETS_TAGS } from "@/lib/queries";
 import { MACROS } from "@/lib/macros";
 import { formatGoalRange } from "@/lib/goals";
+import { splitGoals } from "@/lib/week-plan";
 
 async function assertEditRole(): Promise<void> {
   const editPasscode = process.env.APP_PASSCODE;
@@ -121,10 +122,25 @@ async function planContext(): Promise<string> {
       )}g fibre over ${latest.stats.loggedDays} logged days.`
     : "No reviewed week yet.";
 
+  // Read-only here: the chat can change goals and the focus, but the split policy
+  // is edited on /goals. Surfacing it keeps the coach from proposing daily
+  // numbers that ignore which half of the week they would land in.
+  const split = settings.weekSplit;
+  const splitLine = split.enabled
+    ? `Weekday/weekend split is ON (+${split.weekendBoostPct}% on Sat–Sun, weekdays tightened to ` +
+      `match so the weekly budget is unchanged). The goals above are the weekly AVERAGE. ` +
+      `Mon–Thu calories ${formatGoalRange(splitGoals(goals, split).weekday.calories, "kcal")}, ` +
+      `Sat–Sun ${formatGoalRange(splitGoals(goals, split).weekend.calories, "kcal")}. ` +
+      `Friday relaxes only if Mon–Thu lands within ${split.calorieThresholdPct}% of its calorie ` +
+      `budget and ${split.proteinThresholdPct}% of its protein floor. ` +
+      `It is configured on the Goals page, not here.`
+    : "Weekday/weekend split is OFF — one goal set applies to every day.";
+
   return [
     `Current tracked focus: ${focusLine}.`,
     "Current daily macro goals:",
     goalLines,
+    splitLine,
     statsLine,
   ].join("\n");
 }
